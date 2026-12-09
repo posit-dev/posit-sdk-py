@@ -921,6 +921,14 @@ class TestContentItemCreateRepository:
         assert mock_put.call_count == 1
 
     @responses.activate
+    def test_sends_requested_polling_before_connect_honors_it(self):
+        mock_put = self.mock_put({"repository": self.repository, "polling": True})
+
+        self.content_item("2026.11.0").create_repository(repository=self.repository, polling=True)
+
+        assert mock_put.call_count == 1
+
+    @responses.activate
     def test_returns_created_repository(self):
         self.mock_put({"repository": self.repository, "polling": True})
 

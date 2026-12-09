@@ -95,8 +95,8 @@ def _put_repository(ctx: Context, path: str, attributes: dict) -> ContentItemRep
     return _ContentItemRepository(ctx, path, **response.json())
 
 
-class _ServerPollingRepositoryCreator:
-    """Creates repositories on servers that turn polling on after the first successful deployment."""
+class _PollingDecidedByServer:
+    """Creates repositories on servers that turn polling on after the first deployment."""
 
     def __init__(self, ctx: Context, path: str) -> None:
         self._ctx = ctx
@@ -106,7 +106,7 @@ class _ServerPollingRepositoryCreator:
         return _put_repository(self._ctx, self._path, attributes)
 
 
-class _RequestedPollingRepositoryCreator:
+class _PollingDecidedByCaller:
     """Creates repositories on servers that keep the polling value they are given."""
 
     def __init__(self, ctx: Context, path: str) -> None:
@@ -121,8 +121,8 @@ def _repository_creator(ctx: Context, path: str) -> _RepositoryCreator:
     version = ctx.version
     # Compare releases so that pre-release builds of a release behave like that release.
     if version and Version(version).release < _POLLING_HONORED_RELEASE:
-        return _ServerPollingRepositoryCreator(ctx, path)
-    return _RequestedPollingRepositoryCreator(ctx, path)
+        return _PollingDecidedByServer(ctx, path)
+    return _PollingDecidedByCaller(ctx, path)
 
 
 class ContentItemRepositoryMixin:
