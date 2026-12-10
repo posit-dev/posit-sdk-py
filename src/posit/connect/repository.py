@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from packaging.version import Version
 from typing_extensions import (
-    TYPE_CHECKING,
     Optional,
     Protocol,
     overload,
@@ -14,13 +12,6 @@ from typing_extensions import (
 from ._utils import update_dict_values
 from .errors import ClientError
 from .resources import Resource, _Resource
-
-if TYPE_CHECKING:
-    from .context import Context
-
-# From this release, Connect keeps the polling value it is given instead of turning polling on
-# after the first successful deployment.
-_POLLING_HONORED_RELEASE = (2026, 12, 0)
 
 
 # ContentItem Repository uses a PATCH method, not a PUT for updating.
@@ -86,45 +77,6 @@ class ContentItemRepository(Resource, Protocol):
         ...
 
 
-class _RepositoryCreator(Protocol):
-    def create(self, **attributes) -> ContentItemRepository: ...
-
-
-def _put_repository(ctx: Context, path: str, attributes: dict) -> ContentItemRepository:
-    response = ctx.client.put(path, json=attributes)
-    return _ContentItemRepository(ctx, path, **response.json())
-
-
-class _PollingDecidedByServer:
-    """Creates repositories on servers that turn polling on after the first deployment."""
-
-    def __init__(self, ctx: Context, path: str) -> None:
-        self._ctx = ctx
-        self._path = path
-
-    def create(self, **attributes) -> ContentItemRepository:
-        return _put_repository(self._ctx, self._path, attributes)
-
-
-class _PollingDecidedByCaller:
-    """Creates repositories on servers that keep the polling value they are given."""
-
-    def __init__(self, ctx: Context, path: str) -> None:
-        self._ctx = ctx
-        self._path = path
-
-    def create(self, **attributes) -> ContentItemRepository:
-        return _put_repository(self._ctx, self._path, {"polling": True, **attributes})
-
-
-def _repository_creator(ctx: Context, path: str) -> _RepositoryCreator:
-    version = ctx.version
-    # Compare releases so that pre-release builds of a release behave like that release.
-    if version and Version(version).release < _POLLING_HONORED_RELEASE:
-        return _PollingDecidedByServer(ctx, path)
-    return _PollingDecidedByCaller(ctx, path)
-
-
 class ContentItemRepositoryMixin:
     @property
     def repository(self: Resource) -> ContentItemRepository | None:
@@ -175,7 +127,8 @@ class ContentItemRepositoryMixin:
         Notes
         -----
         Connect versions before 2026.12.0 turn polling on after the first successful
-        deployment, whatever value is given here.
+        deployment, even when ``polling=False`` is given here.
         """
         path = f"v1/content/{self['guid']}/repository"
-        return _repository_creator(self._ctx, path).create(**attributes)
+        response = self._ctx.client.put(path, json={"polling": True, **attributes})
+        return _ContentItemRepository(self._ctx, path, **response.json())

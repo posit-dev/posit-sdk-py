@@ -865,10 +865,9 @@ class TestContentItemCreateRepository:
     endpoint = f"{base_url}/__api__/v1/content/{content_guid}/repository"
     repository = "https://github.com/posit-dev/posit-sdk-py"
 
-    def content_item(self, version):
+    def content_item(self):
         # The context only holds a weak reference to its client.
         self.client = Client(self.base_url, "12345")
-        self.client._ctx.version = version
         return ContentItem(self.client._ctx, guid=self.content_guid)
 
     def mock_put(self, expected_body):
@@ -879,28 +878,10 @@ class TestContentItemCreateRepository:
         )
 
     @responses.activate
-    def test_polls_by_default_when_connect_honors_requested_polling(self):
+    def test_polls_by_default(self):
         mock_put = self.mock_put({"repository": self.repository, "polling": True})
 
-        self.content_item("2026.12.0").create_repository(repository=self.repository)
-
-        assert mock_put.call_count == 1
-
-    @responses.activate
-    def test_polls_by_default_on_prerelease_of_honoring_connect(self):
-        mock_put = self.mock_put({"repository": self.repository, "polling": True})
-
-        self.content_item("2026.12.0-dev+26-g51b853f70e").create_repository(
-            repository=self.repository
-        )
-
-        assert mock_put.call_count == 1
-
-    @responses.activate
-    def test_polls_by_default_when_connect_version_is_unknown(self):
-        mock_put = self.mock_put({"repository": self.repository, "polling": True})
-
-        self.content_item(None).create_repository(repository=self.repository)
+        self.content_item().create_repository(repository=self.repository)
 
         assert mock_put.call_count == 1
 
@@ -908,23 +889,7 @@ class TestContentItemCreateRepository:
     def test_sends_requested_polling(self):
         mock_put = self.mock_put({"repository": self.repository, "polling": False})
 
-        self.content_item("2026.12.0").create_repository(repository=self.repository, polling=False)
-
-        assert mock_put.call_count == 1
-
-    @responses.activate
-    def test_leaves_polling_to_connect_before_it_honors_requested_polling(self):
-        mock_put = self.mock_put({"repository": self.repository})
-
-        self.content_item("2026.11.0").create_repository(repository=self.repository)
-
-        assert mock_put.call_count == 1
-
-    @responses.activate
-    def test_sends_requested_polling_before_connect_honors_it(self):
-        mock_put = self.mock_put({"repository": self.repository, "polling": True})
-
-        self.content_item("2026.11.0").create_repository(repository=self.repository, polling=True)
+        self.content_item().create_repository(repository=self.repository, polling=False)
 
         assert mock_put.call_count == 1
 
@@ -932,7 +897,7 @@ class TestContentItemCreateRepository:
     def test_returns_created_repository(self):
         self.mock_put({"repository": self.repository, "polling": True})
 
-        repository = self.content_item("2026.12.0").create_repository(repository=self.repository)
+        repository = self.content_item().create_repository(repository=self.repository)
 
         assert repository["polling"] is True
         assert repository["branch"] == "main"
