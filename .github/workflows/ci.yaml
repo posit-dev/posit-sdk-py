@@ -73,7 +73,7 @@ jobs:
       - run: uv python install
       - name: Write Connect license file
         env:
-          CONNECT_LICENSE: ${{ secrets.CONNECT_LICENSE }}
+          CONNECT_LICENSE: ${{ secrets.CONNECT_LICENSE_TESTING }}
         run: |
           umask 077
           printf '%s' "$CONNECT_LICENSE" > integration/license.lic
