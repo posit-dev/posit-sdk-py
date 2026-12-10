@@ -100,7 +100,7 @@ class ContentItemRepositoryMixin:
         repository: Optional[str] = None,
         branch: str = "main",
         directory: str = ".",
-        polling: bool = False,
+        polling: bool = True,
     ) -> ContentItemRepository: ...
 
     @overload
@@ -118,18 +118,17 @@ class ContentItemRepositoryMixin:
         directory : str, optional
             Directory containing the content. Default is '.'.
         polling : bool, optional
-            Indicates that the Git repository is regularly polled. Default is False.
+            Indicates that the Git repository is regularly polled. Default is True.
 
         Returns
         -------
         ContentItemRepository
+
+        Notes
+        -----
+        Connect versions before 2026.12.0 turn polling on after the first successful
+        deployment, even when ``polling=False`` is given here.
         """
         path = f"v1/content/{self['guid']}/repository"
-        response = self._ctx.client.put(path, json=attributes)
-        result = response.json()
-
-        return _ContentItemRepository(
-            self._ctx,
-            path,
-            **result,
-        )
+        response = self._ctx.client.put(path, json={"polling": True, **attributes})
+        return _ContentItemRepository(self._ctx, path, **response.json())
