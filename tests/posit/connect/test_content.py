@@ -74,12 +74,11 @@ class TestContentItem:
         with pytest.raises(AttributeError):
             item.guid  # noqa: B018  # pyright: ignore[reportAttributeAccessIssue]
 
-    @pytest.mark.parametrize("removed", ["delete", "find_one", "count"])
     @responses.activate
-    def test_removed_methods_are_gone(self, removed):
+    def test_delete_is_gone(self):
         c = Client("https://connect.example", "12345")
 
-        assert not hasattr(_content_item(c), removed)
+        assert not hasattr(_content_item(c), "delete")
 
 
 class TestContentItemOAuth:

@@ -219,10 +219,6 @@ class TestContentItem:
     def test_oauth_associations(self):
         assert list(self.content.oauth.associations) == []
 
-    @pytest.mark.skipif(
-        CONNECT_VERSION < version.parse("2024.11.0"),
-        reason="Packages endpoint not available",
-    )
     def test_deploy(self):
         content = self.client.content.create(name="example-deploy")
         try:
@@ -236,7 +232,8 @@ class TestContentItem:
             assert item.is_interactive
             assert not item.is_rendered
             assert len(item.jobs) >= 0
-            assert "flask" in [package["name"].lower() for package in item.packages]
+            if CONNECT_VERSION >= version.parse("2024.11.0"):
+                assert "flask" in [package["name"].lower() for package in item.packages]
         finally:
             content.destroy()
 

@@ -63,7 +63,7 @@ class Lockfile:
     python_version : str
         The Python version extracted from the generated_by header
         (e.g., "3.11.4").
-    content : str
+    text : str
         The lockfile content (requirements.txt.lock format).
 
     Examples
@@ -693,7 +693,7 @@ class ContentItem(Resource, Protocol):
         >>> content = client.content.get(guid)
         >>> lockfile = content.get_lockfile()
         >>> print(f"Python {lockfile.python_version}")
-        >>> print(lockfile.content)
+        >>> print(lockfile.text)
         >>> lockfile.write("requirements.txt.lock")
         """
         ...

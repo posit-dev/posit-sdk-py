@@ -256,7 +256,9 @@ New: `client.users.find_by(**conditions)` also accepts field values, such as `cl
 | `content.owner` (basic details when the item included them) | `content["owner"]` for the basic details, `content.owner` for the full user |
 | `content.oauth["content_guid"]` | `content["guid"]` |
 
-Unchanged: `content.update(...)`, `content.deploy()`, `content.render()`, `content.restart()`, `content.is_interactive`, `content.is_rendered`, `content.create_vanity(path=..., force=...)`, `content.repository`, `content.create_repository(...)`, `content.oauth.associations`, `content.get_lockfile()`, and the sequences a content item hands out: `content.bundles`, `content.environment_variables`, `content.permissions`, `content.tags`, `content.jobs`, `content.packages` and `content.schedule`. Finding and creating content through `client.content` is also unchanged for now.
+Unchanged: `content.update(...)`, `content.deploy()`, `content.render()`, `content.restart()`, `content.is_interactive`, `content.is_rendered`, `content.create_vanity(path=..., force=...)`, `content.repository`, `content.create_repository(...)`, `content.oauth.associations`, `content.get_lockfile()`, and the sequences a content item hands out: `content.bundles`, `content.environment_variables`, `content.permissions`, `content.tags`, `content.jobs`, `content.packages` and `content.schedule`. Finding and creating content through `client.content` is also unchanged for now. `content.update(...)` no longer requires `name` in its type hints; the request is the same.
+
+New: `content.vanity` as a resource, with `content.vanity.destroy()`.
 
 `content.vanity` is now the vanity itself, or `None` when the content item has none. It used to be the vanity's path as a string, so code that prints or compares it changes meaning without failing: read `content.vanity["path"]` where you want the path.
 
@@ -273,4 +275,6 @@ if vanity is not None:
 
 `content.oauth` is no longer a mapping; it only gives `content.oauth.associations`.
 
-`ContentItem` and `ContentItemOAuth` are now types that describe a content item and its OAuth settings. They can be used in type hints but cannot be constructed, and `isinstance(x, ContentItem)` no longer works. `ContentItemOwner`, `VanityMixin` and `ContentItemRepositoryMixin` are removed. `Lockfile` is unchanged.
+Removed: the `content.vanity` setter and deleter, `content.find_vanity()`, `content.reset_vanity()`, and the classes `ContentItemOwner`, `VanityMixin` and `ContentItemRepositoryMixin`.
+
+`ContentItem` and `ContentItemOAuth` are now types that describe a content item and its OAuth settings. They can be used in type hints but cannot be constructed, and `isinstance(x, ContentItem)` no longer works. `Lockfile` is unchanged.
