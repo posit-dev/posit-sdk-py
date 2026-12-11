@@ -20,9 +20,10 @@ mapping, the server logs one debug line, so that you can see why the answer is U
 
 ``commons_tag``
     A ``str``: ``"A"`` or ``"B"``. ``"A"`` means that the result comes from a trusted calculation.
-    ``"B"`` means that the answer must cite its source. Commons writes this key: ``call_measure``
-    writes ``"A"``, and ``run_sql`` and ``run_python`` write ``"B"``. An application tool can write
-    it too. The server ignores any other value.
+    ``"B"`` means that the answer must cite its source. A citation counts only when a result of the
+    same turn carries ``"B"``, so an answer that cites context without such a result is Untrusted.
+    Commons writes this key: ``call_measure`` writes ``"A"``, and ``run_sql`` and ``run_python``
+    write ``"B"``. An application tool can write it too. The server ignores any other value.
 ``commons_context_text``
     A ``str``. The text of the documents that a successful ``search_context`` call retrieved,
     without any instruction. A citation counts only when its quote is in this text of a result from
@@ -207,13 +208,13 @@ _CURRENT_REQUEST: ContextVar[Request | None] = ContextVar(
 # documents each one. Commons writes ``commons_tag`` (``commons._provenance``). It is not public
 # API, so a renamed key or value labels every answer Untrusted, and the failure is closed. The
 # application's own tools write the other two keys.
-_TAG_EXTRA_KEY = "commons_tag"
+_TAG_KEY = "commons_tag"
 _CONTEXT_TEXT_KEY = "commons_context_text"
 _VERIFIED_RESULTS_KEY = "commons_verified_results"
 _TRUSTED_TAG = "A"
 # Commons labels an answer with this tag Cited only when its citation verifies. Commons keeps the
 # verdict inside its citation scanner, so this server checks each citation itself. See
-# `_checked_citations`.
+# `_verified_citations`.
 _CITATION_TAG = "B"
 # Only the output of this tool counts as retrieved context. A quote from any other tool, such as
 # code output that the model wrote, cannot verify a citation.
@@ -371,7 +372,7 @@ def create_app(
     - A turn whose tool tagged its result as citing context is labelled Cited when every citation
       in the answer quotes a document that a ``search_context`` call returned in the same turn.
       Otherwise it is labelled Untrusted. A citation in an answer whose turn has no such tag does
-      not make it Cited. Cited needs a ``search_context`` match. A quote of a measure definition or
+      not make it Cited, even when a ``search_context`` call returned the quote. Cited needs a ``search_context`` match. A quote of a measure definition or
       a dictionary is labelled Untrusted, because the server checks only ``search_context`` results.
     - Any other turn is labelled Untrusted. This includes a clarifying question and a turn whose
       tool failed.
@@ -837,14 +838,7 @@ class _CommonsExecutor(AgentExecutor):
                 chunks = [chunk async for chunk in stream]
                 exchange = agent.get_turns()[before:]
         raw = "".join(chunk for chunk in chunks if isinstance(chunk, str))
-        results = _tool_results(exchange)
-        provenance, citations = _checked_citations(results, raw)
-        return _Answer(
-            text=_visible_text(raw, citations),
-            provenance=provenance,
-            citations=tuple(_Evidence(quote, _CITATION_SOURCE) for _, _, quote in citations),
-            verified_results=_verified_candidates(results),
-        )
+        return _assemble_answer(raw, exchange)
 
 
 def _a2a_request(context: RequestContext, context_id: str) -> A2ARequest:
@@ -985,7 +979,7 @@ def _verified_candidates(results: Sequence[_ToolOutput]) -> tuple[_Evidence, ...
     """
     found: list[_Evidence] = []
     for result in results:
-        if result.tool != _MEASURE_TOOL or result.extra.get(_TAG_EXTRA_KEY) != _TRUSTED_TAG:
+        if result.tool != _MEASURE_TOOL or result.extra.get(_TAG_KEY) != _TRUSTED_TAG:
             continue
         listed = result.extra.get(_VERIFIED_RESULTS_KEY)
         if not isinstance(listed, list):
@@ -1002,30 +996,50 @@ def _verified_candidates(results: Sequence[_ToolOutput]) -> tuple[_Evidence, ...
 _CitationSpan = tuple[int, int, str]
 
 
-def _checked_citations(
-    results: Sequence[_ToolOutput], raw: str
-) -> tuple[str, list[_CitationSpan]]:
-    """Return the label of one exchange, and the citations in its answer that verified.
+def _assemble_answer(raw: str, exchange: Sequence[Turn]) -> _Answer:
+    """Build the answer of one exchange from the model's text and the turns that it added.
 
-    The results are the tool results that the exchange added, read after its stream ends. A B tag on a tool result
-    makes the answer Cited when every citation verifies, and Untrusted otherwise. An A tag alone
-    makes the answer Trusted. The answer text matters only through its citations, and those are
-    checked against the documents that the exchange retrieved.
-
-    Each citation is a start position, an end position, and the matched wording of its source.
-    The list is empty unless the label is Cited.
+    The label comes from the tool results of the exchange, never from the text. The text matters
+    only through its citations, and those are checked against the documents that the exchange
+    retrieved.
     """
+    results = _tool_results(exchange)
     tags = _tool_tags(results)
-    if _CITATION_TAG not in tags:
-        return (_TRUSTED if _TRUSTED_TAG in tags else _UNTRUSTED), []
+    citations = _verified_citations(results, raw) if _CITATION_TAG in tags else []
+    return _Answer(
+        text=_visible_text(raw, citations),
+        provenance=_provenance_label(tags, citations),
+        citations=tuple(_Evidence(quote, _CITATION_SOURCE) for _, _, quote in citations),
+        verified_results=_verified_candidates(results),
+    )
+
+
+def _provenance_label(tags: set[str], citations: Sequence[_CitationSpan]) -> str:
+    """Return the label for the tags of an exchange and its verified citations.
+
+    A B tag makes the answer Cited when it has verified citations, and Untrusted otherwise. It
+    does so even when an A tag is present. An A tag alone makes the answer Trusted.
+    """
+    if _CITATION_TAG in tags:
+        return _CITED if citations else _UNTRUSTED
+    return _TRUSTED if _TRUSTED_TAG in tags else _UNTRUSTED
+
+
+def _verified_citations(results: Sequence[_ToolOutput], raw: str) -> list[_CitationSpan]:
+    """Return the citations in the answer, each with the wording of its source.
+
+    Each citation is a start position, an end position, and the matched wording. The list is
+    empty when the answer has no citation, and when any one citation does not quote a document
+    that a ``search_context`` call returned in the exchange. So one bad citation fails them all.
+    """
     documents = _retrieved_texts(results)
     matches: list[_CitationSpan] = []
     for start, end, quote in _citation_spans(raw):
         matched = _matched_source(quote, documents)
         if matched is None:
-            return _UNTRUSTED, []
+            return []
         matches.append((start, end, matched))
-    return (_CITED, matches) if matches else (_UNTRUSTED, [])
+    return matches
 
 
 def _citation_spans(raw: str) -> list[tuple[int, int, str | None]]:
@@ -1125,7 +1139,7 @@ def _tool_results(turns: Sequence[Turn]) -> list[_ToolOutput]:
 
 def _tool_tags(results: Sequence[_ToolOutput]) -> set[str]:
     """Return the string tags that the tool results carry. A tag that is not a string is ignored."""
-    tags = (result.extra.get(_TAG_EXTRA_KEY) for result in results)
+    tags = (result.extra.get(_TAG_KEY) for result in results)
     return {tag for tag in tags if isinstance(tag, str)}
 
 
