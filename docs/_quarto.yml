@@ -105,7 +105,10 @@ quartodoc:
         - connect.groups
         - connect.jobs
         - connect.metrics
+        - connect.metrics.hits
+        - connect.metrics.shiny_usage
         - connect.metrics.usage
+        - connect.metrics.visits
         - connect.oauth
         - connect.oauth.associations
         - connect.oauth.integrations

@@ -180,9 +180,8 @@ class User(Resource, Protocol):
         ...
 
 
-# `Group` is still in the classic style, so it is not yet a `Resource`.
 @runtime_checkable
-class UserGroups(ResourceSequence["Group"], Protocol):  # pyright: ignore[reportInvalidTypeArguments]
+class UserGroups(ResourceSequence["Group"], Protocol):
     """The groups to which a user belongs."""
 
     def fetch(self) -> Iterable[Group]:
@@ -225,7 +224,7 @@ class UserGroups(ResourceSequence["Group"], Protocol):  # pyright: ignore[report
 
         client = Client("https://posit.example.com", "API_KEY")
 
-        group = client.groups.get("GROUP_GUID_HERE")
+        group = client.groups.find("GROUP_GUID_HERE")
         user = client.users.find("USER_GUID_HERE")
 
         # Add the user to the group
@@ -259,7 +258,7 @@ class UserGroups(ResourceSequence["Group"], Protocol):  # pyright: ignore[report
 
         client = Client("https://posit.example.com", "API_KEY")
 
-        group = client.groups.get("GROUP_GUID_HERE")
+        group = client.groups.find("GROUP_GUID_HERE")
         user = client.users.find("USER_GUID_HERE")
 
         # Remove the user from the group
@@ -515,8 +514,8 @@ class _UserGroups(Sequence["Group"], UserGroups):
     def fetch(self) -> Iterable[Group]:
         return [
             group
-            for group in self._ctx.client.groups.find()
-            for member in group.members.find()
+            for group in self._ctx.client.groups
+            for member in group.members
             if member["guid"] == self._user_guid
         ]
 
@@ -524,15 +523,16 @@ class _UserGroups(Sequence["Group"], UserGroups):
         self._to_group(group).members.add(user_guid=self._user_guid)
 
     def remove(self, group: str | Group) -> None:
-        self._to_group(group).members.delete(user_guid=self._user_guid)
+        self._to_group(group).members.remove(user_guid=self._user_guid)
 
     def _to_group(self, group: str | Group) -> Group:
-        from .groups import Group
+        # Avoid circular import
+        from .groups import _Group
 
-        if isinstance(group, Group):
+        if isinstance(group, _Group):
             return group
         if not isinstance(group, str):
             raise TypeError(f"`group=` must be a `str | Group`. Received {group}")
         if not group:
             raise ValueError("`group=` must not be empty.")
-        return self._ctx.client.groups.get(group)
+        return self._ctx.client.groups.find(group)

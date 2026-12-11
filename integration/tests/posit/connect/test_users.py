@@ -74,18 +74,18 @@ class TestUser:
         try:
             test_group = self.client.groups.create(name="UnitFriends")
 
-            # `Group.members.count()`
-            assert test_group.members.count() == 0
+            # `len(Group.members)`
+            assert len(test_group.members) == 0
 
             # `Group.members.add()`
             test_group.members.add(self.bill)
             # `User.groups.add()`
-            assert test_group.members.count() == 1
+            assert len(test_group.members) == 1
             self.cole.groups.add(test_group)
-            assert test_group.members.count() == 2
+            assert len(test_group.members) == 2
 
-            # `Group.members.find()`
-            group_users = test_group.members.find()
+            # `Group.members`
+            group_users = test_group.members
             assert len(group_users) == 2
             assert {user["guid"] for user in group_users} == {
                 self.bill["guid"],
@@ -97,21 +97,21 @@ class TestUser:
             assert len(bill_groups) == 1
             assert bill_groups[0]["guid"] == test_group["guid"]
 
-            # `Group.members.delete()`
-            test_group.members.delete(self.bill)
-            assert test_group.members.count() == 1
+            # `Group.members.remove()`
+            test_group.members.remove(self.bill)
+            assert len(test_group.members) == 1
 
             # `User.groups.remove()`
             self.cole.groups.remove(test_group)
-            assert test_group.members.count() == 0
+            assert len(test_group.members) == 0
 
         finally:
-            groups = self.client.groups.find(prefix="UnitFriends")
+            groups = list(self.client.groups.fetch(prefix="UnitFriends"))
             if len(groups) > 0:
                 test_group = groups[0]
-                test_group.delete()
+                test_group.destroy()
 
-            assert len(self.client.groups.find(prefix="UnitFriends")) == 0
+            assert len(list(self.client.groups.fetch(prefix="UnitFriends"))) == 0
 
 
 class TestUserContent:

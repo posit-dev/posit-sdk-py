@@ -35,8 +35,8 @@ class TestContentPermissions:
         cls.content.destroy()
         assert cls.client.content.count() == 0
 
-        cls.group_friends.delete()
-        assert cls.client.groups.count() == 0
+        cls.group_friends.destroy()
+        assert len(cls.client.groups) == 0
 
     def teardown_method(self):
         for permission in self.content.permissions:
