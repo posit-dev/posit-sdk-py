@@ -36,3 +36,23 @@ Unchanged: `content.bundles.create(archive)`, `content.bundles.active()`, `bundl
 New: `content.bundles.find_by(**conditions)`.
 
 `Bundle` and `Bundles` are now types that describe a bundle and a sequence of bundles. They can be used in type hints but cannot be constructed, and `BundleMetadata` is removed.
+
+## Tasks
+
+| Before | After |
+|---|---|
+| `client.tasks.get(uid)` | `client.tasks.find(uid)` |
+| `client.tasks.get(uid, first=10, wait=5)` | `client.tasks.find(uid, first=10, wait=5)` |
+| `task.update()` | `task.refresh()` |
+| `task.update(first=10, wait=5)` | `task.refresh(first=10, wait=5)` |
+| `task.id`, `task.output`, `task.finished` | `task["id"]`, `task["output"]`, `task["finished"]` |
+
+Unchanged: `task.wait_for()`, `task.is_finished`, `task.error_code` and `task.error_message`. Everything that starts server work still returns a task: `bundle.deploy()`, `content.deploy()`, `content.render()`, `variant.render()` and destroying a runtime cache.
+
+`task.refresh()` replaces `task.update()` because it reads the task's current state from Connect and changes nothing there; `update` is kept for resources Connect can modify. Calling `task.update()` now raises an error that points at `refresh`.
+
+Removed: passing the identifier by name (`get(uid=...)`); pass it positionally. `find` and `refresh` accept only `first` and `wait`, the two parameters Connect supports.
+
+Connect cannot list tasks, so `client.tasks` is not a sequence: it has `find` only, and cannot be iterated, indexed or measured.
+
+`Task` and `Tasks` are now types that describe a task and the tasks on a server. They can be used in type hints but cannot be constructed.

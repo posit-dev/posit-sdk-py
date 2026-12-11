@@ -5,7 +5,6 @@ from packaging import version
 
 from posit.connect import Client
 from posit.connect.system import SystemRuntimeCache
-from posit.connect.tasks import Task
 
 from . import CONNECT_VERSION
 
@@ -51,8 +50,8 @@ class TestSystem:
         assert len(runtimes_after_dry_run) == len(runtimes)
 
         # Test actual destroy
-        task: Task = cache.destroy()
-        assert isinstance(task, Task)
+        task = cache.destroy()
+        assert task is not None
         task.wait_for()
 
         # Verify cache was removed

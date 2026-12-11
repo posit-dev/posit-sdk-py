@@ -5,11 +5,13 @@ from __future__ import annotations
 import io
 import posixpath
 
-from typing_extensions import Any, Iterable, Protocol, runtime_checkable
+from typing_extensions import TYPE_CHECKING, Any, Iterable, Protocol, runtime_checkable
 
-from . import tasks
 from .context import requires
 from .resources import Resource, ResourceSequence, _Destroyable, _ResourceSequence
+
+if TYPE_CHECKING:
+    from .tasks import Task
 
 # requests' default of chunk_size=1 iterates the response one byte at a time,
 # making large downloads CPU-bound and ~60x slower than necessary.
@@ -26,14 +28,14 @@ class Bundle(Resource, Protocol):
         """
         ...
 
-    def deploy(self) -> tasks.Task:
+    def deploy(self) -> Task:
         """Deploy the bundle.
 
         Spawns an asynchronous task, which activates the bundle.
 
         Returns
         -------
-        tasks.Task
+        Task
             The task for the deployment.
 
         Examples
@@ -175,12 +177,11 @@ class Bundles(ResourceSequence[Bundle], Protocol):
 
 
 class _Bundle(_Destroyable, Bundle):
-    def deploy(self) -> tasks.Task:
+    def deploy(self) -> Task:
         path = f"v1/content/{self['content_guid']}/deploy"
         response = self._ctx.client.post(path, json={"bundle_id": self["id"]})
         result = response.json()
-        ts = tasks.Tasks(self._ctx)
-        return ts.get(result["task_id"])
+        return self._ctx.client.tasks.find(result["task_id"])
 
     def download(self, output: io.BufferedIOBase | str) -> None:
         if not isinstance(output, (io.BufferedIOBase, str)):
