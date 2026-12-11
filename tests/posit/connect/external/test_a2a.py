@@ -2004,3 +2004,19 @@ def test_turns_with_a_readable_tool_result_log_nothing_about_tool_results(
         _reply_for("Answer.", _exchange("A"))
 
     assert [text for text in _debug_messages(caplog) if "tool result" in text] == []
+
+
+def test_a_failed_measure_call_does_not_make_the_answer_trusted():
+    failed = _measure(_fact(QUOTE), error=ValueError("failed"))
+
+    message = _reply_for(QUOTE, [_turn(failed)])
+
+    assert message["metadata"] == {"commons": {"provenance": "Untrusted"}}
+
+
+def test_a_failed_tool_call_with_a_citation_tag_does_not_start_a_citation_check():
+    failed = _result(RETRIEVED_DOCS, error=RuntimeError("failed"), extra={"commons_tag": "B"})
+
+    message = _reply_for(_citation(DOCUMENT_A), [_turn(failed, _retrieval(DOCUMENT_A))])
+
+    assert message["metadata"] == {"commons": {"provenance": "Untrusted"}}
