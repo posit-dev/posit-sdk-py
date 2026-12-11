@@ -131,6 +131,9 @@ class TestVanities:
         assert vanity["path"] == "/example/"
         assert self.client.vanities.find_by(path="/not-a-vanity/") is None
 
+        vanity = self.client.vanities.find(content["guid"])
+        assert vanity["path"] == "/example/"
+
         vanity.destroy()
         assert len(self.client.vanities) == 0
 

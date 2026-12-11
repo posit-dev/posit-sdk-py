@@ -82,7 +82,7 @@ class Vanity(Resource, Protocol):
 class Vanities(ResourceSequence[Vanity], Protocol):
     """The vanities on a Connect server.
 
-    Connect creates and finds a vanity through its content item, so this sequence only reads.
+    Connect creates a vanity through its content item, so this sequence only reads.
 
     Notes
     -----
@@ -95,6 +95,20 @@ class Vanities(ResourceSequence[Vanity], Protocol):
         Returns
         -------
         Iterable[Vanity]
+        """
+        ...
+
+    def find(self, content_guid: str, /) -> Vanity:
+        """Find the vanity of a content item.
+
+        Parameters
+        ----------
+        content_guid : str
+            The unique identifier of the content item the vanity is assigned to.
+
+        Returns
+        -------
+        Vanity
         """
         ...
 
@@ -152,6 +166,10 @@ class _Vanities(_ResourceSequence, Vanities):
     def _to_resource(self, result: dict) -> _Vanity:
         # Connect addresses a vanity through its content item, not under the sequence's path.
         return _Vanity(self._ctx, _vanity_path(result[self._uid]), **result)
+
+    def find(self, content_guid: str, /) -> Vanity:  # pyright: ignore[reportIncompatibleMethodOverride]
+        response = self._ctx.client.get(_vanity_path(content_guid))
+        return self._to_resource(response.json())
 
 
 class VanityMixin(BaseResource):

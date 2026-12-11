@@ -55,13 +55,37 @@ class TestVanities:
         assert mock_get.call_count == 1
 
     @responses.activate
+    def test_find_sends_get_request_to_the_content_item(self):
+        mock_get = responses.get(VANITY_URL, json=VANITY)
+        mock_delete = responses.delete(VANITY_URL)
+
+        c = connect.Client("https://connect.example", "12345")
+        vanity = c.vanities.find(CONTENT_GUID)
+
+        assert vanity == VANITY
+        assert mock_get.call_count == 1
+
+        vanity.destroy()
+        assert mock_delete.call_count == 1
+
+    @responses.activate
     def test_find_by(self):
-        responses.get(f"{BASE_URL}/v1/vanities", json=[VANITY, OTHER_VANITY])
+        mock_get = responses.get(
+            f"{BASE_URL}/v1/vanities",
+            json=[VANITY, OTHER_VANITY],
+            match=[query_param_matcher({"path": "/other/"})],
+        )
+        responses.get(
+            f"{BASE_URL}/v1/vanities",
+            json=[VANITY, OTHER_VANITY],
+            match=[query_param_matcher({"path": "/missing/"})],
+        )
 
         c = connect.Client("https://connect.example", "12345")
 
         assert c.vanities.find_by(path="/other/") == OTHER_VANITY
         assert c.vanities.find_by(path="/missing/") is None
+        assert mock_get.call_count == 1
 
 
 class TestVanityDestroy:
