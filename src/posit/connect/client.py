@@ -267,7 +267,7 @@ class Client(ContextManager):
 
         # If the audience is not provided and there are multiple associations,
         # we will try to find the Connect API integration GUID from the content resource.
-        current_content_associations = self.content.get().oauth.associations.find()
+        current_content_associations = list(self.content.get().oauth.associations)
         if audience is None and len(current_content_associations) > 1:
             connect_api_integration_guids = [
                 a["oauth_integration_guid"]

@@ -18,7 +18,7 @@ class TestAssociations:
         cls.client = connect.Client()
 
         # Assert that no integrations exist
-        assert len(cls.client.oauth.integrations.find()) == 0
+        assert len(cls.client.oauth.integrations) == 0
 
         cls.integration = cls.client.oauth.integrations.create(
             name="example integration",
@@ -68,11 +68,11 @@ class TestAssociations:
     @classmethod
     def teardown_class(cls):
         # Destroy created integrations.
-        cls.integration.delete()
-        cls.another_integration.delete()
+        cls.integration.destroy()
+        cls.another_integration.destroy()
 
         # Assert that no integrations exist
-        assert len(cls.client.oauth.integrations.find()) == 0
+        assert len(cls.client.oauth.integrations) == 0
 
         # Destroy created content
         cls.content.delete()
@@ -81,12 +81,19 @@ class TestAssociations:
         assert cls.client.content.count() == 0
 
     def test_find_by_integration(self):
-        associations = self.integration.associations.find()
+        associations = self.integration.associations
         assert len(associations) == 1
         assert associations[0]["oauth_integration_guid"] == self.integration["guid"]
 
-        no_associations = self.another_integration.associations.find()
+        no_associations = self.another_integration.associations
         assert len(no_associations) == 0
+
+    def test_find_by_on_integration(self):
+        association = self.integration.associations.find_by(name="^example integration$")
+        assert association is not None
+        assert association["app_guid"] == self.content["guid"]
+
+        assert self.another_integration.associations.find_by(integration_type="custom") is None
 
     def test_find_by_content(self):
         association = self.content.oauth.associations.find_by(integration_type="custom")
@@ -97,14 +104,14 @@ class TestAssociations:
         assert no_association is None
 
     def test_find_update_by_content(self):
-        associations = self.content.oauth.associations.find()
+        associations = self.content.oauth.associations
         assert len(associations) == 1
         assert associations[0]["app_guid"] == self.content["guid"]
         assert associations[0]["oauth_integration_guid"] == self.integration["guid"]
 
         # update content association to another_integration
         self.content.oauth.associations.update([self.another_integration["guid"]])
-        updated_associations = self.content.oauth.associations.find()
+        updated_associations = self.content.oauth.associations
         assert len(updated_associations) == 1
         assert updated_associations[0]["app_guid"] == self.content["guid"]
         assert (
@@ -112,8 +119,8 @@ class TestAssociations:
         )
 
         # unset content association
-        self.content.oauth.associations.delete()
-        no_associations = self.content.oauth.associations.find()
+        self.content.oauth.associations.destroy()
+        no_associations = self.content.oauth.associations
         assert len(no_associations) == 0
 
     @pytest.mark.skipif(
@@ -127,7 +134,7 @@ class TestAssociations:
                 self.another_integration["guid"],
             ]
         )
-        updated_associations = self.content.oauth.associations.find()
+        updated_associations = self.content.oauth.associations
         assert len(updated_associations) == 2
         for assoc in updated_associations:
             assert assoc["app_guid"] == self.content["guid"]
@@ -146,6 +153,15 @@ class TestAssociations:
         )
 
         # unset content association
-        self.content.oauth.associations.delete()
-        no_associations = self.content.oauth.associations.find()
+        self.content.oauth.associations.destroy()
+        no_associations = self.content.oauth.associations
         assert len(no_associations) == 0
+
+    def test_update_by_content_single_guid(self):
+        self.content.oauth.associations.update(self.integration["guid"])
+        associations = self.content.oauth.associations
+        assert len(associations) == 1
+        assert associations[0]["oauth_integration_guid"] == self.integration["guid"]
+
+        self.content.oauth.associations.destroy()
+        assert len(self.content.oauth.associations) == 0

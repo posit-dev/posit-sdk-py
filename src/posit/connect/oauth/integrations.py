@@ -2,76 +2,73 @@
 
 from __future__ import annotations
 
-from functools import partial
+import posixpath
 
-from typing_extensions import TYPE_CHECKING, List, Optional, overload
-
-from ..resources import (
-    BaseResource,
-    Resources,
-    _contains_dict_key_values,
-    _matches_exact,
-    _matches_pattern,
+from typing_extensions import (
+    TYPE_CHECKING,
+    Any,
+    Iterable,
+    Optional,
+    Protocol,
+    runtime_checkable,
 )
-from .associations import IntegrationAssociations
+
+from ..resources import Resource, ResourceSequence, _Destroyable, _ResourceSequence
+from ._matching import contains_key_values, matches_exact, matches_pattern
+from .associations import IntegrationAssociations, _IntegrationAssociations
 
 if TYPE_CHECKING:
     from ..oauth import types
 
 
-class Integration(BaseResource):
+class Integration(Resource, Protocol):
     """OAuth integration resource."""
 
     @property
     def associations(self) -> IntegrationAssociations:
-        return IntegrationAssociations(self._ctx, integration_guid=self["guid"])
+        """The associations between this integration and content items."""
+        ...
 
-    def delete(self) -> None:
-        """Delete the OAuth integration."""
-        path = f"v1/oauth/integrations/{self['guid']}"
-        self._ctx.client.delete(path)
+    def destroy(self) -> None:
+        """Destroy the OAuth integration.
 
-    @overload
+        Warnings
+        --------
+        This operation is irreversible.
+        """
+        ...
+
     def update(
         self,
-        *args,
+        *,
         name: str = ...,
         description: str = ...,
         config: dict = ...,
-        **kwargs,
+        **attributes: Any,
     ) -> None:
         """Update the OAuth integration.
 
         Parameters
         ----------
-        name: str, optional
-        description: str, optional
-        config: dict, optional
+        name : str, optional
+        description : str, optional
+        config : dict, optional
         """
-
-    @overload
-    def update(self, *args, **kwargs) -> None:
-        """Update the OAuth integration."""
-
-    def update(self, *args, **kwargs) -> None:
-        """Update the OAuth integration."""
-        body = dict(*args, **kwargs)
-        path = f"v1/oauth/integrations/{self['guid']}"
-        response = self._ctx.client.patch(path, json=body)
-        super().update(**response.json())
+        ...
 
 
-class Integrations(Resources):
-    """Integrations resource."""
+@runtime_checkable
+class Integrations(ResourceSequence[Integration], Protocol):
+    """The OAuth integrations on a server."""
 
-    @overload
     def create(
         self,
         *,
         name: str,
-        description: Optional[str],
         template: str,
         config: dict,
+        description: Optional[str] = ...,
+        **attributes: Any,
     ) -> Integration:
         """Create an OAuth integration.
 
@@ -86,50 +83,30 @@ class Integrations(Resources):
         -------
         Integration
         """
+        ...
 
-    @overload
-    def create(self, **kwargs) -> Integration:
-        """Create an OAuth integration.
+    def fetch(self) -> Iterable[Integration]:
+        """Fetch all OAuth integrations.
 
         Returns
         -------
-        Integration
+        Iterable[Integration]
         """
+        ...
 
-    def create(self, **kwargs) -> Integration:
-        """Create an OAuth integration.
+    def find(self, uid: str, /) -> Integration:
+        """Find an OAuth integration by its identifier.
 
         Parameters
         ----------
-        name : str
-        description : Optional[str]
-        template : str
-        config : dict
+        uid : str
+            The integration's `guid`.
 
         Returns
         -------
         Integration
         """
-        path = "v1/oauth/integrations"
-        response = self._ctx.client.post(path, json=kwargs)
-        return Integration(self._ctx, **response.json())
-
-    def find(self) -> List[Integration]:
-        """Find OAuth integrations.
-
-        Returns
-        -------
-        List[Integration]
-        """
-        path = "v1/oauth/integrations"
-        response = self._ctx.client.get(path)
-        return [
-            Integration(
-                self._ctx,
-                **result,
-            )
-            for result in response.json()
-        ]
+        ...
 
     def find_by(
         self,
@@ -140,7 +117,7 @@ class Integrations(Resources):
         guid: Optional[str] = None,
         config: Optional[dict] = None,
     ) -> Integration | None:
-        """Find an OAuth integration by various criteria.
+        """Find the first OAuth integration matching the specified conditions.
 
         Parameters
         ----------
@@ -165,37 +142,46 @@ class Integrations(Resources):
         Integration | None
             The first matching integration, or None if no match is found.
         """
-        filters = []
-        if integration_type is not None:
-            filters.append(partial(_matches_exact, key="template", value=integration_type))
-        if auth_type is not None:
-            filters.append(partial(_matches_exact, key="auth_type", value=auth_type))
-        if name is not None:
-            filters.append(partial(_matches_pattern, key="name", pattern=name))
-        if description is not None:
-            filters.append(partial(_matches_pattern, key="description", pattern=description))
-        if guid is not None:
-            filters.append(partial(_matches_exact, key="guid", value=guid))
-        if config is not None:
-            filters.append(partial(_contains_dict_key_values, key="config", value=config))
+        ...
 
-        for integration in self.find():
-            if all(f(integration) for f in filters):
-                return integration
 
-        return None
+class _Integration(_Destroyable, Integration):
+    @property
+    def associations(self) -> IntegrationAssociations:
+        path = posixpath.join(self._path, "associations")
+        return _IntegrationAssociations(self._ctx, path, uid="app_guid")
 
-    def get(self, guid: str) -> Integration:
-        """Get an OAuth integration.
+    # Connect updates an integration with PATCH, so `_Updatable` (PUT) does not fit.
+    def update(self, **attributes: Any) -> None:  # pyright: ignore[reportIncompatibleMethodOverride]
+        response = self._ctx.client.patch(self._path, json=attributes)
+        super().update(**response.json())
 
-        Parameters
-        ----------
-        guid: str
 
-        Returns
-        -------
-        Integration
-        """
-        path = f"v1/oauth/integrations/{guid}"
-        response = self._ctx.client.get(path)
-        return Integration(self._ctx, **response.json())
+class _Integrations(_ResourceSequence, Integrations):
+    _resource_class = _Integration
+
+    def find_by(  # pyright: ignore[reportIncompatibleMethodOverride]
+        self,
+        integration_type: Optional[types.OAuthIntegrationType | str] = None,
+        auth_type: Optional[types.OAuthIntegrationAuthType | str] = None,
+        name: Optional[str] = None,
+        description: Optional[str] = None,
+        guid: Optional[str] = None,
+        config: Optional[dict] = None,
+    ) -> Integration | None:
+        def matches(integration: Integration) -> bool:
+            return (
+                (
+                    integration_type is None
+                    or matches_exact(integration, "template", integration_type)
+                )
+                and (auth_type is None or matches_exact(integration, "auth_type", auth_type))
+                and (name is None or matches_pattern(integration, "name", name))
+                and (
+                    description is None or matches_pattern(integration, "description", description)
+                )
+                and (guid is None or matches_exact(integration, "guid", guid))
+                and (config is None or contains_key_values(integration, "config", config))
+            )
+
+        return next((i for i in self.fetch() if matches(i)), None)
