@@ -197,6 +197,8 @@ _TOKEN_REQUIRED_TEXT = (
     "A Posit-Connect-User-Session-Token header that names a visitor is required."
 )
 _CARD_API_KEY_SCHEME = "connectApiKey"
+# The key under which the middleware leaves the visitor on the ASGI scope.
+_VISITOR_SCOPE_KEY = "posit.connect.a2a.visitor_guid"
 _CURRENT_REQUEST: ContextVar[Request | None] = ContextVar(
     "commons_a2a_current_request", default=None
 )
@@ -600,7 +602,11 @@ class _RequestCapture:
 
 
 class _RequireSessionToken:
-    """Answer HTTP 401 to each request that does not name a visitor, except the agent card."""
+    """Answer HTTP 401 to each request that does not name a visitor, except the agent card.
+
+    The middleware reads the token once. It puts the visitor on the request scope under
+    ``_VISITOR_SCOPE_KEY`` for the code that runs after it.
+    """
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -612,31 +618,46 @@ class _RequireSessionToken:
         # Connect overwrites this header with its own value, so a request that carries two values
         # did not come through Connect as a whole. The request is refused, and no value is read.
         values = Request(scope).headers.getlist(_SESSION_TOKEN_HEADER)
-        token = values[0] if len(values) == 1 else None
-        if visitor_guid_from_token(token) is None:
+        visitor = visitor_guid_from_token(values[0] if len(values) == 1 else None)
+        if visitor is None:
             response = JSONResponse({"error": _TOKEN_REQUIRED_TEXT}, status_code=401)
             await response(scope, receive, send)
             return
+        scope[_VISITOR_SCOPE_KEY] = visitor
         await self.app(scope, receive, send)
 
 
 def _is_agent_card(scope: Scope) -> bool:
-    return scope["method"] in ("GET", "HEAD") and scope["path"].endswith(_CARD_PATH)
+    return scope["method"] in ("GET", "HEAD") and _route_path(scope) == _CARD_PATH
+
+
+def _route_path(scope: Scope) -> str:
+    """Return the request path below the root path of the app, as the Starlette router reads it.
+
+    The comparison with the card path is exact, so a path that only ends like it, such as
+    ``/x/.well-known/agent-card.json``, is not the agent card.
+    """
+    path, root_path = scope["path"], scope.get("root_path", "")
+    if not root_path or not path.startswith(root_path):
+        return path
+    rest = path[len(root_path) :]
+    return rest if rest == "" or rest.startswith("/") else path
 
 
 class _VisitorUser(User):
     """The visitor named by the session token. The SDK scopes tasks by ``user_name``."""
 
-    def __init__(self, visitor_guid: str | None) -> None:
+    def __init__(self, visitor_guid: str) -> None:
         self._visitor_guid = visitor_guid
 
     @property
     def is_authenticated(self) -> bool:
-        return self._visitor_guid is not None
+        # The middleware refuses every request that names no visitor.
+        return True
 
     @property
     def user_name(self) -> str:
-        return self._visitor_guid or ""
+        return self._visitor_guid
 
 
 class _VisitorContextBuilder(ServerCallContextBuilder):
@@ -647,9 +668,7 @@ class _VisitorContextBuilder(ServerCallContextBuilder):
 
     def build(self, request: Request) -> ServerCallContext:
         context = self._default.build(request)
-        # The middleware refuses a request with more than one token value, so the first is the only.
-        token = request.headers.get(_SESSION_TOKEN_HEADER)
-        context.user = _VisitorUser(visitor_guid_from_token(token))
+        context.user = _VisitorUser(request.scope[_VISITOR_SCOPE_KEY])
         return context
 
 
@@ -697,7 +716,7 @@ class _Session:
     stale: bool = False
 
 
-_SessionKey = tuple[str | None, str]
+_SessionKey = tuple[str, str]
 
 
 def _session_key(request: A2ARequest) -> _SessionKey:
@@ -831,11 +850,11 @@ class _CommonsExecutor(AgentExecutor):
 def _a2a_request(context: RequestContext, context_id: str) -> A2ARequest:
     state_headers = context.call_context.state.get("headers", {})
     headers = {name: value for name, value in state_headers.items() if name in _ALLOWED_HEADERS}
-    token = headers.get(_SESSION_TOKEN_HEADER)
     return A2ARequest(
         context_id=context_id,
-        user_session_token=token,
-        visitor_guid=visitor_guid_from_token(token),
+        # The middleware refused every request without a token that names a visitor.
+        user_session_token=headers[_SESSION_TOKEN_HEADER],
+        visitor_guid=context.call_context.user.user_name,
         headers=headers,
     )
 

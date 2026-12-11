@@ -34,9 +34,10 @@ class A2ARequest:
         The context ID. The request's own ID is used when it has one. Otherwise the server
         generates a UUID version 4.
     user_session_token
-        The value of the ``Posit-Connect-User-Session-Token`` request header, if present.
+        The value of the ``Posit-Connect-User-Session-Token`` request header. The server refuses
+        a request without a token that names a visitor.
     visitor_guid
-        The ``sub`` claim of the session token, if the token is present and well formed.
+        The ``sub`` claim of the session token.
     headers
         The request headers with lower-cased names. Only these headers are kept:
         ``posit-connect-user-session-token``, ``rstudio-connect-credentials``,
@@ -44,8 +45,8 @@ class A2ARequest:
     """
 
     context_id: str
-    user_session_token: str | None
-    visitor_guid: str | None
+    user_session_token: str
+    visitor_guid: str
     headers: Mapping[str, str]
 
 

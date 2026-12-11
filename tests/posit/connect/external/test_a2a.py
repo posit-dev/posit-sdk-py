@@ -320,7 +320,7 @@ def _async_client(app: Any) -> httpx.AsyncClient:
 
 def _request(context_id: str, visitor: str = "alice") -> A2ARequest:
     return A2ARequest(
-        context_id=context_id, user_session_token=None, visitor_guid=visitor, headers={}
+        context_id=context_id, user_session_token=_token(visitor), visitor_guid=visitor, headers={}
     )
 
 
@@ -2144,3 +2144,37 @@ def test_paragraphs_are_trimmed_like_javascript_trim():
         _fact("Fact one."),
         _fact("\x1cFact two.\x1c"),
     ]
+
+
+# ---- The agent card path is matched exactly -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param("/x/.well-known/agent-card.json", id="prefixed-path"),
+        pytest.param("/.well-known/agent-card.json/x", id="suffixed-path"),
+        pytest.param("/a2a/jsonrpc/.well-known/agent-card.json", id="rpc-path-prefix"),
+    ],
+)
+def test_a_path_that_only_looks_like_the_card_path_needs_a_token(path: str):
+    with TestClient(_app(Factory())) as client:
+        response = client.get(path)
+
+    assert response.status_code == 401
+    assert response.json() == {"error": TOKEN_REQUIRED_TEXT}
+
+
+def test_card_path_under_the_root_path_is_served_without_a_token():
+    with TestClient(_app(Factory()), root_path="/content/abc") as client:
+        response = client.get("/content/abc/.well-known/agent-card.json")
+
+    assert response.status_code == 200
+    assert response.json()["name"] == "Test agent"
+
+
+def test_a_path_that_only_starts_like_the_root_path_needs_a_token():
+    with TestClient(_app(Factory()), root_path="/content/abc") as client:
+        response = client.get("/content/abcd/.well-known/agent-card.json")
+
+    assert response.status_code == 401
