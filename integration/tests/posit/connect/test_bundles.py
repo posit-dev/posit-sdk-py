@@ -87,7 +87,7 @@ class TestBundles:
         # Verify the bundle is now active
         assert active_bundle is not None
         assert active_bundle["id"] == bundle["id"]
-        assert active_bundle["active"] is True
+        assert active_bundle.get("active") is True
 
         # Create another bundle but don't deploy it
         bundle2 = self.content.bundles.create(str(self.bundle_path))

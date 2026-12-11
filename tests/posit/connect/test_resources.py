@@ -190,3 +190,71 @@ class TestResourceSequenceFetchesOnce:
         environments.find_by(id="314")
 
         assert mock_get.call_count == 2
+
+
+class TestResourceIsAMapping:
+    @responses.activate
+    def test(self):
+        responses.get(
+            "https://connect.example/__api__/v1/environments",
+            json=load_mock("v1/environments.json"),
+        )
+        c = Client("https://connect.example", "12345")
+        c._ctx.version = None
+
+        environment = c.environments[0]
+
+        assert environment.get("id") == "314"
+        assert environment.get("not-a-field") is None
+        assert environment.get("not-a-field", "fallback") == "fallback"
+        assert "id" in environment
+        assert "id" in list(environment)
+        assert len(environment) == len(environment.keys()) == len(environment.values())
+        assert ("id", "314") in environment.items()
+
+
+class TestUpdateAndDestroyAreOptIn:
+    @responses.activate
+    def test_resource_that_declares_neither_sends_no_request(self):
+        content_guid = "f2f37341-e21d-3d80-c698-a935ad614066"
+        responses.get(
+            f"https://connect.example/__api__/v1/content/{content_guid}",
+            json=load_mock(f"v1/content/{content_guid}.json"),
+        )
+        responses.get(
+            f"https://connect.example/__api__/v1/content/{content_guid}/packages",
+            json=load_mock(f"v1/content/{content_guid}/packages.json"),
+        )
+        c = Client("https://connect.example", "12345")
+        c._ctx.version = None
+
+        package = c.content.get(content_guid).packages[0]
+
+        assert not hasattr(package, "destroy")
+        calls = len(responses.calls)
+        package.update(name="local-only")  # pyright: ignore[reportAttributeAccessIssue]
+        assert len(responses.calls) == calls
+
+    @responses.activate
+    def test_resource_that_declares_destroy_only(self):
+        content_guid = "f2f37341-e21d-3d80-c698-a935ad614066"
+        responses.get(
+            f"https://connect.example/__api__/v1/content/{content_guid}",
+            json=load_mock(f"v1/content/{content_guid}.json"),
+        )
+        responses.get(
+            f"https://connect.example/__api__/v1/content/{content_guid}/bundles/101",
+            json=load_mock(f"v1/content/{content_guid}/bundles/101.json"),
+        )
+        mock_delete = responses.delete(
+            f"https://connect.example/__api__/v1/content/{content_guid}/bundles/101",
+        )
+        c = Client("https://connect.example", "12345")
+
+        bundle = c.content.get(content_guid).bundles.find("101")
+        calls = len(responses.calls)
+        bundle.update(size=1)  # pyright: ignore[reportAttributeAccessIssue]
+        assert len(responses.calls) == calls
+
+        bundle.destroy()
+        assert mock_delete.call_count == 1

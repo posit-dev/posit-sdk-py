@@ -12,7 +12,13 @@ from typing_extensions import (
     runtime_checkable,
 )
 
-from .resources import Resource, ResourceSequence
+from .resources import (
+    Resource,
+    ResourceSequence,
+    _Destroyable,
+    _ResourceSequence,
+    _Updatable,
+)
 
 MatchingType = Literal["any", "exact", "none"]
 """Directions for how environments are considered for selection.
@@ -211,3 +217,11 @@ class Environments(ResourceSequence[Environment], Protocol):
         ----
         This action requires administrator or publisher privileges.
         """
+
+
+class _Environment(_Destroyable, _Updatable, Environment):
+    pass
+
+
+class _Environments(_ResourceSequence, Environments):
+    _resource_class = _Environment

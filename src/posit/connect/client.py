@@ -9,11 +9,12 @@ from .auth import Auth
 from .config import Config
 from .content import Content
 from .context import Context, ContextManager, requires
+from .environments import _Environments
 from .groups import Groups
 from .metrics.metrics import Metrics
 from .oauth.oauth import OAuth
 from .oauth.types import OAuthIntegrationType, OAuthTokenType
-from .resources import _PaginatedResourceSequence, _ResourceSequence
+from .resources import _PaginatedResourceSequence
 from .sessions import Session
 from .system import System
 from .tags import Tags
@@ -303,7 +304,7 @@ class Client(ContextManager):
     @property
     @requires(version="2023.05.0")
     def environments(self) -> Environments:
-        return _ResourceSequence(self._ctx, "v1/environments")
+        return _Environments(self._ctx, "v1/environments")
 
     @property
     def groups(self) -> Groups:

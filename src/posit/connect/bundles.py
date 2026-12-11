@@ -9,7 +9,7 @@ from typing_extensions import Any, Iterable, Protocol, runtime_checkable
 
 from . import tasks
 from .context import requires
-from .resources import Resource, ResourceSequence, _Resource, _ResourceSequence
+from .resources import Resource, ResourceSequence, _Destroyable, _ResourceSequence
 
 # requests' default of chunk_size=1 iterates the response one byte at a time,
 # making large downloads CPU-bound and ~60x slower than necessary.
@@ -174,7 +174,7 @@ class Bundles(ResourceSequence[Bundle], Protocol):
         ...
 
 
-class _Bundle(_Resource, Bundle):
+class _Bundle(_Destroyable, Bundle):
     def deploy(self) -> tasks.Task:
         path = f"v1/content/{self['content_guid']}/deploy"
         response = self._ctx.client.post(path, json={"bundle_id": self["id"]})

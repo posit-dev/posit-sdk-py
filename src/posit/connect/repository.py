@@ -11,12 +11,12 @@ from typing_extensions import (
 
 from ._utils import update_dict_values
 from .errors import ClientError
-from .resources import Resource, _Resource
+from .resources import Resource, _Destroyable
 
 
 # ContentItem Repository uses a PATCH method, not a PUT for updating.
-class _ContentItemRepository(_Resource):
-    def update(self, **attributes) -> None:
+class _ContentItemRepository(_Destroyable):
+    def update(self, **attributes) -> None:  # pyright: ignore[reportIncompatibleMethodOverride]
         response = self._ctx.client.patch(self._path, json=attributes)
         result = response.json()
 

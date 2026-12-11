@@ -41,8 +41,10 @@ The integration test lives at `integration/tests/posit/connect/test_<module>.py`
 ### 2. Migrate the module
 
 - Public types are Protocols: `Name(Resource, Protocol)` and `Names(ResourceSequence[Name], Protocol)`, the second marked `@runtime_checkable`. They carry the full NumPy-style docstrings. Declare `fetch`, `find`, `find_by` and `create` with this resource's own parameters, plus anything specific to it.
-- Behaviour goes in private classes: `_Name(_Resource, Name)` and `_Names(_ResourceSequence, Names)` with `_resource_class = _Name`. Only write a private class if there is behaviour to put in it; otherwise use `_Resource` or `_ResourceSequence` directly.
-- Inherited for free: iteration, indexing, `len`, `fetch`, `find`, `find_by`, `create` on the sequence; `destroy` and `update` on the resource. Override one only when its request differs (see `_Bundles.create`, which uploads a file), and build results with `self._to_resource(...)`.
+- Behaviour goes in private classes: `_Name(_Resource, Name)` and `_Names(_ResourceSequence, Names)` with `_resource_class = _Name`. Only write a private class if there is behaviour or an opt-in to put in it; otherwise use `_Resource` or `_ResourceSequence` directly. `jobs.py` is the smallest example.
+- Inherited for free on the sequence: iteration, indexing, `len`, `fetch`, `find`, `find_by`, `create`. Override one only when its request differs (see `_Bundles.create`, which uploads a file), and build results with `self._to_resource(...)`.
+- Inherited for free on the resource: the read-only mapping interface (`[]`, `get`, `in`, `keys`, `values`, `items`, iteration, `len`).
+- `destroy` and `update` are opt-in. Declare each on the public Protocol only if Connect has the endpoint, and give the private class the matching base: `_Destroyable` for `destroy`, `_Updatable` for `update` (a `PUT` to the resource's path). If the endpoint uses another method or path, write the method on the private class instead (see `_ContentItemRepository.update`).
 - Build paths from the path the object was given (`posixpath.join(self._path, ...)`), not from its fields.
 - Keep `@requires(...)` gates on the private implementation.
 - Renames: `find()` returning a list becomes iteration or `fetch()`; `get(uid)` becomes `find(uid)`; `find_one` and `count` are removed; `delete` becomes `destroy`; helper classes that only wrap a nested field are removed in favour of the plain mapping.

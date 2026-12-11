@@ -8,14 +8,17 @@ from abc import ABC
 from typing_extensions import (
     TYPE_CHECKING,
     Any,
-    Hashable,
+    Dict,
+    ItemsView,
     Iterable,
     Iterator,
+    KeysView,
     List,
     Protocol,
     Sequence,
     SupportsIndex,
     TypeVar,
+    ValuesView,
     overload,
 )
 
@@ -72,20 +75,48 @@ class Active(ABC, BaseResource):
 
 
 class Resource(Protocol):
+    """A single thing stored by Connect, read as a mapping of its fields."""
+
     _ctx: Context
     _path: str
 
-    def __getitem__(self, key: Hashable, /) -> Any: ...
+    def __getitem__(self, key: str, /) -> Any: ...
+
+    def __iter__(self) -> Iterator[str]: ...
+
+    def __len__(self) -> int: ...
+
+    def __contains__(self, key: object, /) -> bool: ...
+
+    @overload
+    def get(self, key: str, /) -> Any | None: ...
+
+    @overload
+    def get(self, key: str, default: Any, /) -> Any: ...
+
+    def keys(self) -> KeysView[str]: ...
+
+    def values(self) -> ValuesView[Any]: ...
+
+    def items(self) -> ItemsView[str, Any]: ...
 
 
-class _Resource(dict, Resource):
+class _Resource(Dict[str, Any], Resource):
     def __init__(self, ctx: Context, path: str, **attributes):
         self._ctx = ctx
         self._path = path
         super().__init__(**attributes)
 
+
+class _Destroyable(_Resource):
+    """Opt-in for resources whose public type declares `destroy`."""
+
     def destroy(self) -> None:
         self._ctx.client.delete(self._path)
+
+
+class _Updatable(_Resource):
+    """Opt-in for resources whose public type declares `update`."""
 
     def update(self, **attributes):  # pyright: ignore[reportIncompatibleMethodOverride]
         response = self._ctx.client.put(self._path, json=attributes)

@@ -27,6 +27,7 @@ from . import tasks
 from .bundles import Bundles, _Bundles
 from .context import requires
 from .env import EnvVars
+from .jobs import _Jobs
 from .oauth.associations import ContentItemAssociations
 from .permissions import Permissions
 from .repository import ContentItemRepositoryMixin
@@ -777,7 +778,7 @@ class ContentItem(Active, ContentItemRepositoryMixin, VanityMixin, BaseResource)
     @property
     def jobs(self) -> Jobs:
         path = posixpath.join(self._path, "jobs")
-        return _ResourceSequence(self._ctx, path, uid="key")
+        return _Jobs(self._ctx, path, uid="key")
 
     @property
     @requires(version="2024.11.0")

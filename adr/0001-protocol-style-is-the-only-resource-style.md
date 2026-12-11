@@ -2,7 +2,7 @@
 
 `posit.connect` grew three ways of defining a resource (classic `BaseResource` + `Resources`, `Active` with injected paths, and Protocols over a generic `_Resource`/`_ResourceSequence`), and git history never said which was preferred: the newest resource at the time of writing (schedules) was still written in the classic style. We decided that the Protocol style is the only one, that every resource is migrated to it in a single breaking release, and that `BaseResource`, `Resources` and `Active` are deleted at the end so a fourth style cannot appear.
 
-Public types are Protocols. Behaviour specific to one resource lives in a private subclass of the generic base (the shape `metrics/hits.py` already used), not in a public concrete class. ADRs live in top-level `adr/` because `docs/` is a Quarto site that publishes everything in it.
+Public types are Protocols. Behaviour specific to one resource lives in a private subclass of the generic base (the shape `metrics/hits.py` already used), not in a public concrete class. Every resource can be read as a mapping of its fields, but `update` and `destroy` are opt-in: a resource has one only if its Protocol declares it, because not every resource has those endpoints in Connect and an inherited method would send a request Connect rejects. ADRs live in top-level `adr/` because `docs/` is a Quarto site that publishes everything in it.
 
 ## Considered Options
 
