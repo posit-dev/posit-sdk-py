@@ -116,6 +116,7 @@ quartodoc:
         - connect.packages
         - connect.permissions
         - connect.repository
+        - connect.resources
         - connect.schedules
         - connect.system
         - connect.tags
