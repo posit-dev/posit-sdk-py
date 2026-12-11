@@ -27,7 +27,7 @@ from .bundles import Bundles, _Bundles
 from .context import requires
 from .env import EnvVars
 from .jobs import _Jobs
-from .oauth.associations import ContentItemAssociations
+from .oauth.associations import ContentItemAssociations, _ContentItemAssociations
 from .permissions import Permissions
 from .repository import ContentItemRepositoryMixin
 from .resources import Active, BaseResource, Resources, _ResourceSequence
@@ -133,7 +133,8 @@ class ContentItemOAuth(BaseResource):
 
     @property
     def associations(self) -> ContentItemAssociations:
-        return ContentItemAssociations(self._ctx, content_guid=self["content_guid"])
+        path = f"v1/content/{self['content_guid']}/oauth/integrations/associations"
+        return _ContentItemAssociations(self._ctx, path, uid="oauth_integration_guid")
 
 
 class ContentItemOwner(BaseResource):

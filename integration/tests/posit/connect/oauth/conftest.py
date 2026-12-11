@@ -13,5 +13,5 @@ def clear_default_integration():
     https://docs.posit.co/connect/news/#posit-connect-2025.05.0
     """
     client = connect.Client()
-    for integration in client.oauth.integrations.find():
-        integration.delete()
+    for integration in client.oauth.integrations:
+        integration.destroy()

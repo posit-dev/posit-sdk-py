@@ -47,16 +47,16 @@ class TestIntegrations:
 
     @classmethod
     def teardown_class(cls):
-        cls.integration.delete()
-        cls.another_integration.delete()
-        assert len(cls.client.oauth.integrations.find()) == 0
+        cls.integration.destroy()
+        cls.another_integration.destroy()
+        assert len(cls.client.oauth.integrations) == 0
 
     def test_get(self):
-        result = self.client.oauth.integrations.get(self.integration["guid"])
+        result = self.client.oauth.integrations.find(self.integration["guid"])
         assert result == self.integration
 
     def test_find(self):
-        results = self.client.oauth.integrations.find()
+        results = self.client.oauth.integrations
         assert len(results) == 2
         assert results[0] == self.integration
         assert results[1] == self.another_integration
@@ -95,20 +95,20 @@ class TestIntegrations:
             },
         )
 
-        created = self.client.oauth.integrations.get(integration["guid"])
+        created = self.client.oauth.integrations.find(integration["guid"])
         assert created == integration
 
-        all_integrations = self.client.oauth.integrations.find()
+        all_integrations = self.client.oauth.integrations
         assert len(all_integrations) == 3
 
         # update the new integration
 
         created.update(name="updated integration name")
-        updated = self.client.oauth.integrations.get(integration["guid"])
+        updated = self.client.oauth.integrations.find(integration["guid"])
         assert updated["name"] == "updated integration name"
 
         # delete the new integration
 
-        created.delete()
-        all_integrations_after_delete = self.client.oauth.integrations.find()
+        created.destroy()
+        all_integrations_after_delete = self.client.oauth.integrations
         assert len(all_integrations_after_delete) == 2
