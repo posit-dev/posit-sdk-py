@@ -42,7 +42,7 @@ def classic_user(client: Client):
         f"https://connect.example/__api__/v1/users/{USER_GUID}",
         json=load_mock(f"v1/users/{USER_GUID}.json"),
     )
-    return client.users.get(USER_GUID)
+    return client.users.find(USER_GUID)
 
 
 def classic_group(client: Client):
@@ -332,32 +332,6 @@ class TestPermissionsFindBy:
         c = Client("https://connect.example", "12345")
 
         assert content_permissions(c).find_by(principal_guid="not-a-principal") is None
-
-
-class TestPermissionsCreateClassicPrincipal:
-    @responses.activate
-    def test_user_built_from_a_guid(self):
-        from posit.connect.users import User
-
-        fake_permission = load_mock_dict(
-            f"v1/content/{CONTENT_GUID}/permissions/{USER_PERMISSION_ID}.json"
-        )
-        mock_post = responses.post(
-            PERMISSIONS_URL,
-            json=fake_permission,
-            match=[
-                matchers.json_params_matcher(
-                    {"principal_guid": USER_GUID, "principal_type": "user", "role": "owner"}
-                )
-            ],
-        )
-
-        c = Client("https://connect.example", "12345")
-        permissions = content_permissions(c)
-
-        permissions.create(User(c._ctx, guid=USER_GUID), role="owner")
-
-        assert mock_post.call_count == 1
 
 
 class TestPermissionsFind:

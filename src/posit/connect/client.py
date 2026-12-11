@@ -19,7 +19,7 @@ from .sessions import Session
 from .system import System, _System
 from .tags import Tags, _Tags
 from .tasks import Tasks, _Tasks
-from .users import User, Users
+from .users import User, Users, _Users
 from .vanities import Vanities, _Vanities
 
 if TYPE_CHECKING:
@@ -425,7 +425,7 @@ class Client(ContextManager):
         Users
             The users resource instance.
         """
-        return Users(self._ctx)
+        return _Users(self._ctx, "v1/users")
 
     @property
     def vanities(self) -> Vanities:

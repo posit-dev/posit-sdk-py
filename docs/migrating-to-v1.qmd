@@ -217,3 +217,27 @@ New: reading `client.system.caches.runtime` as a sequence (iteration, indexing a
 Removed: `client.system.caches.runtime.find()`, which returned a list. A runtime cache has no identifier in Connect and cannot be created through the API, so `client.system.caches.runtime` has no `find` or `create`. `fetch()` returns an iterable, not a list; wrap it in `list()` if you need to index it or take its length.
 
 `System`, `SystemCaches`, `SystemRuntimeCache` and `SystemRuntimeCaches` are now types that describe the system namespace, a runtime cache and the runtime caches on a server. They can be used in type hints but cannot be constructed.
+
+## Users
+
+| Before | After |
+|---|---|
+| `client.users.find()` | `client.users`, or `client.users.fetch()` |
+| `client.users.find(prefix=...)` | `client.users.fetch(prefix=...)` |
+| `client.users.find_one(prefix=...)` | `client.users.find_by(prefix=...)` |
+| `client.users.find_one()` | `next(iter(client.users), None)` |
+| `client.users.get(guid)` | `client.users.find(guid)` |
+| `client.users.count()` | `len(client.users)` |
+| `user.groups.find()` | `user.groups`, or `user.groups.fetch()` |
+| `user.groups.delete(group)` | `user.groups.remove(group)` |
+| `user.username`, `client.me.username` | `user["username"]`, `client.me["username"]` |
+
+Unchanged: `client.me`, `client.users.create(...)`, `user.update(...)`, `user.lock(force=...)`, `user.unlock()`, `user.content` and `user.groups.add(group)`.
+
+New: `client.users.find_by(**conditions)` also accepts field values, such as `client.users.find_by(username="jdoe")`. `prefix`, `user_role` and `account_status` are sent to Connect as filters; any other condition is compared with the user's fields as users are read.
+
+`client.users` reads users a page at a time. `client.users[0]`, a loop that stops early and `find_by` ask only for the pages they reach, while `len(client.users)` reads every page; it no longer asks Connect for the total alone. `fetch()` returns an iterable, not a list; wrap it in `list()` if you need to index it or take its length.
+
+`user.groups` is a sequence: iterate, index or take its `len`. It asks Connect once, so read the property again after `add` or `remove`. `user.groups.remove(group)` replaces `delete` because it takes the user out of the group and leaves the group itself on the server.
+
+`User`, `Users` and `UserGroups` are now types that describe a user, the users on a server and the groups of a user. They can be used in type hints but cannot be constructed, and `isinstance(x, User)` no longer works. `User.UpdateUser`, `Users.CreateUser` and `Users.FindUser` are removed.
