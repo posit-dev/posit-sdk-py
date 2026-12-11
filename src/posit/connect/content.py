@@ -32,7 +32,7 @@ from .permissions import Permissions
 from .repository import ContentItemRepositoryMixin
 from .resources import Active, BaseResource, Resources, _ResourceSequence
 from .schedules import Schedules
-from .tags import ContentItemTags
+from .tags import _ContentItemTags
 from .vanities import VanityMixin
 from .variants import Variant, Variants
 
@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from .context import Context
     from .jobs import Jobs
     from .packages import ContentPackages
+    from .tags import ContentItemTags
     from .tasks import Task
 
 
@@ -767,12 +768,7 @@ class ContentItem(Active, ContentItemRepositoryMixin, VanityMixin, BaseResource)
     @property
     def tags(self) -> ContentItemTags:
         path = f"v1/content/{self['guid']}/tags"
-        return ContentItemTags(
-            self._ctx,
-            path,
-            tags_path="v1/tags",
-            content_guid=self["guid"],
-        )
+        return _ContentItemTags(self._ctx, path, tags_path="v1/tags")
 
     @property
     def jobs(self) -> Jobs:

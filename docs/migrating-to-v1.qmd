@@ -119,3 +119,27 @@ Connect has no endpoint for a single association, so an association has no `upda
 Credential exchange is unchanged: `client.oauth.get_credentials(...)`, `client.oauth.get_content_credentials(...)`, `client.oauth.has_content_credentials()` and `client.with_user_session_token(...)`.
 
 `Integration`, `Integrations`, `Session`, `Sessions`, `Association`, `IntegrationAssociations` and `ContentItemAssociations` are now types that describe the resources and their sequences. They can be used in type hints but cannot be constructed. Read their fields by key (`session["oauth_integration_guid"]`), not as attributes.
+
+## Tags
+
+| Before | After |
+|---|---|
+| `client.tags.find()` | `client.tags`, or `client.tags.fetch()` |
+| `client.tags.find(name=..., parent=...)` | `client.tags.fetch(name=..., parent=...)` |
+| `client.tags.get(tag_id)` | `client.tags.find(tag_id)` |
+| `tag.parent_tag` | `tag.parent` |
+| `tag.child_tags.find()` | `tag.children` |
+| `tag.descendant_tags.find()` | `tag.descendants` |
+| `tag.content_items.find()` | `tag.content` |
+| `content.tags.find()` | `content.tags`, or `content.tags.fetch()` |
+| `content.tags.delete(tag)` | `content.tags.remove(tag)` |
+
+Unchanged: `client.tags.create(name=..., parent=...)`, `tag.update(...)`, `tag.destroy()` and `content.tags.add(tag)`. `parent=` still takes a tag and `parent_id=` its identifier.
+
+New: `client.tags.find_by(name=..., parent=...)`.
+
+`tag.children`, `tag.descendants`, `tag.content` and `content.tags` are sequences: iterate, index or take their `len`. Like every sequence they ask Connect once, so read the property again to see tags added or removed since. `fetch()` returns an iterable, not a list; wrap it in `list()` if you need to index it or take its length.
+
+`content.tags.remove(tag)` replaces `delete` because it takes the tag off the content item and leaves the tag itself on the server; `tag.destroy()` is what removes a tag.
+
+`Tag`, `Tags` and `ContentItemTags` are now types that describe a tag, the tags on a server and the tags of a content item. They can be used in type hints but cannot be constructed, and `ChildTags`, `DescendantTags` and `TagContentItems` are removed.
