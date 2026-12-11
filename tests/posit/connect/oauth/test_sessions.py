@@ -22,10 +22,10 @@ class TestSessionDelete:
         # setup
         c = Client("https://connect.example", "12345")
         c._ctx.version = None
-        session = c.oauth.sessions.get(guid)
+        session = c.oauth.sessions.find(guid)
 
         # invoke
-        session.delete()
+        session.destroy()
 
         # assert
         assert mock_delete.call_count == 1
@@ -45,11 +45,12 @@ class TestSessionsFind:
         c._ctx.version = None
 
         # invoke
-        sessions = c.oauth.sessions.find()
+        sessions = c.oauth.sessions
 
         # assert
-        assert mock_get.call_count == 1
         assert len(sessions) == 3
+
+        assert mock_get.call_count == 1
         assert sessions[0]["id"] == "54"
         assert sessions[1]["id"] == "55"
         assert sessions[2]["id"] == "56"
@@ -68,7 +69,7 @@ class TestSessionsFind:
         c._ctx.version = None
 
         # invoke
-        c.oauth.sessions.find(all=True)
+        list(c.oauth.sessions.fetch(all=True))
 
         # assert
         assert mock_get.call_count == 1
@@ -90,8 +91,26 @@ class TestSessionsGet:
         c._ctx.version = None
 
         # invoke
-        session = c.oauth.sessions.get(guid=guid)
+        session = c.oauth.sessions.find(guid)
 
         # assert
         assert mock_get.call_count == 1
         assert session["guid"] == guid
+
+
+class TestSessionsFindBy:
+    @responses.activate
+    def test(self):
+        mock_get = responses.get(
+            "https://connect.example/__api__/v1/oauth/sessions",
+            json=load_mock("v1/oauth/sessions.json"),
+        )
+
+        c = Client("https://connect.example", "12345")
+        c._ctx.version = None
+
+        session = c.oauth.sessions.find_by(id="55")
+        assert session is not None
+        assert session["id"] == "55"
+        assert c.oauth.sessions.find_by(id="nope") is None
+        assert mock_get.call_count == 2
