@@ -17,7 +17,7 @@ from .oauth.types import OAuthIntegrationType, OAuthTokenType
 from .resources import _PaginatedResourceSequence
 from .sessions import Session
 from .system import System
-from .tags import Tags
+from .tags import Tags, _Tags
 from .tasks import Tasks, _Tasks
 from .users import User, Users
 from .vanities import Vanities
@@ -398,10 +398,10 @@ class Client(ContextManager):
 
         client = posit.connect.Client()
 
-        tags = client.tags.find()
+        tags = list(client.tags)
         ```
         """
-        return Tags(self._ctx, "v1/tags")
+        return _Tags(self._ctx, "v1/tags", uid="id")
 
     @property
     def tasks(self) -> Tasks:
