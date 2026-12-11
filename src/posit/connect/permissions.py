@@ -12,7 +12,7 @@ from typing_extensions import (
     runtime_checkable,
 )
 
-from .resources import Resource, ResourceSequence, _Destroyable, _ResourceSequence
+from .resources import Resource, ResourceSequence, _Destroyable, _ResourceSequence, _Updatable
 
 if TYPE_CHECKING:
     from .groups import Group
@@ -172,12 +172,12 @@ class Permissions(ResourceSequence[Permission], Protocol):
         ...
 
     def destroy(self, permission: str | Group | User | Permission, /) -> None:
-        """Remove a permission from the content item.
+        """Destroy one of the content item's permissions.
 
         Parameters
         ----------
         permission : str | Group | User | Permission
-            The permission to remove. A `str` is the permission id. A `Group` or `User` removes
+            The permission to destroy. A `str` is the permission id. A `Group` or `User` destroys
             the permission granted to that principal.
 
         Raises
@@ -203,15 +203,15 @@ class Permissions(ResourceSequence[Permission], Protocol):
         client = connect.Client()
         content_item = client.content.get(content_guid)
 
-        # Remove by user (if principal_guid is a user)
+        # Destroy the permission of a user (if principal_guid is a user)
         user = client.users.get(principal_guid)
         content_item.permissions.destroy(user)
 
-        # Remove by group (if principal_guid is a group)
+        # Destroy the permission of a group (if principal_guid is a group)
         group = client.groups.get(principal_guid)
         content_item.permissions.destroy(group)
 
-        # Remove all groups with a matching prefix name
+        # Destroy the permissions of all groups with a matching prefix name
         groups = client.groups.find(prefix=group_name_prefix)
         for group in groups:
             content_item.permissions.destroy(group)
@@ -223,28 +223,35 @@ class Permissions(ResourceSequence[Permission], Protocol):
         ...
 
 
-def _principal_type(principal: object) -> str:
-    # Told apart by their fields, not their class, so that users and groups from both the
-    # classic and the Protocol style are accepted.
-    if isinstance(principal, Mapping):
+def _principal_type(principal: object) -> str | None:
+    # Avoid circular imports
+    from .groups import Group
+    from .users import User
+
+    if isinstance(principal, User):
+        return "user"
+    if isinstance(principal, Group):
+        return "group"
+    # Protocol-style users and groups have no class to check, so they are told apart by fields.
+    if isinstance(principal, Mapping) and "guid" in principal:
         if "username" in principal:
             return "user"
         if "name" in principal:
             return "group"
-    raise TypeError(f"Invalid argument type: {type(principal).__name__}")
+    return None
 
 
-class _Permission(_Destroyable, Permission):
+class _Permission(_Destroyable, _Updatable, Permission):
     def update(self, **attributes: Any) -> None:  # pyright: ignore[reportIncompatibleMethodOverride]
         # Connect requires the principal and role on every update, not only the changed fields.
-        body = {
-            "principal_guid": self.get("principal_guid"),
-            "principal_type": self.get("principal_type"),
-            "role": self.get("role"),
-            **attributes,
-        }
-        response = self._ctx.client.put(self._path, json=body)
-        super().update(**response.json())
+        super().update(
+            **{
+                "principal_guid": self.get("principal_guid"),
+                "principal_type": self.get("principal_type"),
+                "role": self.get("role"),
+                **attributes,
+            }
+        )
 
 
 class _Permissions(_ResourceSequence, Permissions):
@@ -253,6 +260,8 @@ class _Permissions(_ResourceSequence, Permissions):
     def create(self, principal: User | Group | None = None, /, **attributes: Any) -> Permission:
         if principal is not None:
             principal_type = _principal_type(principal)
+            if principal_type is None:
+                raise TypeError(f"Invalid argument type: {type(principal).__name__}")
             if "principal_guid" in attributes:
                 raise ValueError("'principal_guid' can not be defined with `principal` present.")
             if "principal_type" in attributes:
@@ -261,6 +270,10 @@ class _Permissions(_ResourceSequence, Permissions):
             attributes["principal_type"] = principal_type
 
         return super().create(**attributes)
+
+    def find(self, *args: str) -> Permission:
+        # Connect has returned permission ids as numbers as well as strings.
+        return super().find(*map(str, args))
 
     def fetch(self, **conditions: Any) -> Iterable[Permission]:
         # Connect does not filter permissions, so conditions are matched here and not sent.
@@ -275,12 +288,12 @@ class _Permissions(_ResourceSequence, Permissions):
             self.find(permission).destroy()
         elif isinstance(permission, _Permission):
             permission.destroy()
-        elif isinstance(permission, Mapping) and "guid" in permission:
-            principal_guid: str = permission["guid"]
-            match = self.find_by(principal_guid=principal_guid)
-            if match is None:
+        elif _principal_type(permission) is not None:
+            principal_guid: str = permission["guid"]  # pyright: ignore[reportIndexIssue]
+            granted = self.find_by(principal_guid=principal_guid)
+            if granted is None:
                 raise ValueError(f"Permission with principal_guid '{principal_guid}' not found.")
-            match.destroy()
+            granted.destroy()
         else:
             raise TypeError(
                 f"destroy() expected `permission=` to have type `str | User | Group | Permission`. Received `{permission}` of type `{type(permission)}`.",

@@ -72,6 +72,8 @@ Connect cannot list tasks, so `client.tasks` is not a sequence: it has `find` on
 
 Unchanged: `content.permissions.create(user_or_group, role=...)`, `content.permissions.create(principal_guid=..., principal_type=..., role=...)`, `content.permissions.destroy(...)` with a permission id, a permission, a user or a group, `permission.update(role=...)` and `permission.destroy()`.
 
-`create` and `content.permissions.destroy` now recognise a user or a group by its fields and not by its class: a user has a `username` and a group has a `name`. Users and groups obtained from Connect always have them. A user or group built by hand from a `guid` alone is no longer accepted; pass `principal_guid` and `principal_type` instead.
+New: reading `content.permissions` as a sequence (iteration, indexing and `len`).
+
+Removed: passing a dictionary to `permission.update`; pass fields by name.
 
 `Permission` and `Permissions` are now types that describe a permission and a content item's sequence of permissions. They can be used in type hints but cannot be constructed.

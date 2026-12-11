@@ -21,7 +21,7 @@ def content_permissions(client: Client):
     return client.content.get(CONTENT_GUID).permissions
 
 
-def mock_permissions_list():
+def mock_permissions_fetch():
     return responses.get(
         PERMISSIONS_URL,
         json=load_mock(f"v1/content/{CONTENT_GUID}/permissions.json"),
@@ -146,7 +146,7 @@ class TestPermissionsSequence:
     @responses.activate
     def test_reads_fetch_once(self):
         fake_permissions = load_mock_list(f"v1/content/{CONTENT_GUID}/permissions.json")
-        mock_list = mock_permissions_list()
+        mock_list = mock_permissions_fetch()
 
         c = Client("https://connect.example", "12345")
         permissions = content_permissions(c)
@@ -256,7 +256,7 @@ class TestPermissionsCreate:
 
     @responses.activate
     def test_user_group_recognised_by_fields(self):
-        """Users and groups need not be the classic classes, only carry Connect's fields."""
+        """Stands in for Protocol-style users and groups, which are plain mappings of fields."""
         fake_permissions = load_mock_list(f"v1/content/{CONTENT_GUID}/permissions.json")
         fake_user_permission, fake_group_permission = fake_permissions
         res_user = responses.post(
@@ -294,7 +294,7 @@ class TestPermissionsFetch:
     @responses.activate
     def test(self):
         fake_permissions = load_mock_list(f"v1/content/{CONTENT_GUID}/permissions.json")
-        mock_permissions_list()
+        mock_permissions_fetch()
 
         c = Client("https://connect.example", "12345")
         permissions = content_permissions(c).fetch()
@@ -304,7 +304,7 @@ class TestPermissionsFetch:
     @responses.activate
     def test_conditions(self):
         fake_permissions = load_mock_list(f"v1/content/{CONTENT_GUID}/permissions.json")
-        mock_list = mock_permissions_list()
+        mock_list = mock_permissions_fetch()
 
         c = Client("https://connect.example", "12345")
         permissions = content_permissions(c).fetch(principal_type="group")
@@ -317,7 +317,7 @@ class TestPermissionsFindBy:
     @responses.activate
     def test(self):
         fake_permissions = load_mock_list(f"v1/content/{CONTENT_GUID}/permissions.json")
-        mock_list = mock_permissions_list()
+        mock_list = mock_permissions_fetch()
 
         c = Client("https://connect.example", "12345")
         permission = content_permissions(c).find_by(principal_guid=GROUP_GUID)
@@ -327,14 +327,50 @@ class TestPermissionsFindBy:
 
     @responses.activate
     def test_no_match(self):
-        mock_permissions_list()
+        mock_permissions_fetch()
 
         c = Client("https://connect.example", "12345")
 
         assert content_permissions(c).find_by(principal_guid="not-a-principal") is None
 
 
+class TestPermissionsCreateClassicPrincipal:
+    @responses.activate
+    def test_user_built_from_a_guid(self):
+        from posit.connect.users import User
+
+        fake_permission = load_mock_dict(
+            f"v1/content/{CONTENT_GUID}/permissions/{USER_PERMISSION_ID}.json"
+        )
+        mock_post = responses.post(
+            PERMISSIONS_URL,
+            json=fake_permission,
+            match=[
+                matchers.json_params_matcher(
+                    {"principal_guid": USER_GUID, "principal_type": "user", "role": "owner"}
+                )
+            ],
+        )
+
+        c = Client("https://connect.example", "12345")
+        permissions = content_permissions(c)
+
+        permissions.create(User(c._ctx, guid=USER_GUID), role="owner")
+
+        assert mock_post.call_count == 1
+
+
 class TestPermissionsFind:
+    @responses.activate
+    def test_numeric_id(self):
+        mock_get = mock_permission_get()
+
+        c = Client("https://connect.example", "12345")
+        permission = content_permissions(c).find(94)  # pyright: ignore[reportArgumentType]
+
+        assert permission["id"] == USER_PERMISSION_ID
+        assert mock_get.call_count == 1
+
     @responses.activate
     def test(self):
         fake_permission = load_mock(
@@ -352,7 +388,7 @@ class TestPermissionsFind:
 class TestPermissionsDestroy:
     @responses.activate
     def test_destroy(self):
-        mock_list = mock_permissions_list()
+        mock_list = mock_permissions_fetch()
         mock_get = mock_permission_get()
         mock_user_permission_delete = responses.delete(f"{PERMISSIONS_URL}/{USER_PERMISSION_ID}")
         mock_group_permission_delete = responses.delete(f"{PERMISSIONS_URL}/{GROUP_PERMISSION_ID}")
@@ -369,9 +405,9 @@ class TestPermissionsDestroy:
         permissions.destroy(user)
         permissions.destroy(group)
 
-        # one list request each for the user and the group
+        # one fetch each for the user and the group
         assert mock_list.call_count == 2
-        # one more lookup, for the permission id
+        # one more find, for the permission id
         assert mock_get.call_count == 2
         # by id, by permission and by user
         assert mock_user_permission_delete.call_count == 3
@@ -395,4 +431,8 @@ class TestPermissionsDestroy:
         with pytest.raises(TypeError):
             permissions.destroy(
                 42  # pyright: ignore[reportArgumentType]
+            )
+        with pytest.raises(TypeError):
+            permissions.destroy(
+                {"guid": "neither a user nor a group"}  # pyright: ignore[reportArgumentType]
             )
