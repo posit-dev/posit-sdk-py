@@ -25,10 +25,10 @@ class TestIntegrationDelete:
         # setup
         c = Client("https://connect.example", "12345")
         c._ctx.version = None
-        integration = c.oauth.integrations.get(guid)
+        integration = c.oauth.integrations.find(guid)
 
         # invoke
-        integration.delete()
+        integration.destroy()
 
         # assert
         assert mock_delete.call_count == 1
@@ -46,7 +46,7 @@ class TestIntegrationUpdate:
 
         c = Client("https://connect.example", "12345")
         c._ctx.version = None
-        integration = c.oauth.integrations.get(guid)
+        integration = c.oauth.integrations.find(guid)
         assert integration["guid"] == guid
 
         new_name = "New Name"
@@ -122,11 +122,12 @@ class TestIntegrationsFind:
         c._ctx.version = None
 
         # invoke
-        integrations = c.oauth.integrations.find()
+        integrations = c.oauth.integrations
 
         # assert
-        assert mock_get.call_count == 1
         assert len(integrations) == 3
+
+        assert mock_get.call_count == 1
         assert integrations[0]["id"] == "3"
         assert integrations[1]["id"] == "4"
         assert integrations[2]["id"] == "5"
@@ -146,7 +147,7 @@ class TestIntegrationsGet:
         # setup
         c = Client("https://connect.example", "12345")
         c._ctx.version = None
-        integration = c.oauth.integrations.get(guid)
+        integration = c.oauth.integrations.find(guid)
 
         assert mock_get.call_count == 1
         assert integration["guid"] == guid

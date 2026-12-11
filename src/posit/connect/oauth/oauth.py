@@ -6,9 +6,8 @@ import os
 from typing_extensions import TYPE_CHECKING, Optional, TypedDict
 
 from ..oauth import types
-from ..resources import Resources
-from .integrations import Integrations
-from .sessions import Sessions
+from .integrations import Integrations, _Integrations
+from .sessions import Sessions, _Sessions
 
 if TYPE_CHECKING:
     from ..context import Context
@@ -52,19 +51,19 @@ def _get_content_session_token() -> Optional[str]:
     return os.environ.get("CONNECT_CONTENT_SESSION_TOKEN")
 
 
-class OAuth(Resources):
+class OAuth:
     def __init__(self, ctx: Context, api_key: str) -> None:
-        super().__init__(ctx)
+        self._ctx = ctx
         self.api_key = api_key
         self._path = "v1/oauth/integrations/credentials"
 
     @property
-    def integrations(self):
-        return Integrations(self._ctx)
+    def integrations(self) -> Integrations:
+        return _Integrations(self._ctx, "v1/oauth/integrations")
 
     @property
-    def sessions(self):
-        return Sessions(self._ctx)
+    def sessions(self) -> Sessions:
+        return _Sessions(self._ctx, "v1/oauth/sessions")
 
     def get_credentials(
         self,

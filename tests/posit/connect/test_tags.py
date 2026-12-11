@@ -2,10 +2,8 @@ import pytest
 import responses
 from responses import matchers
 
-# from responses import matchers
 from posit.connect.client import Client
 from posit.connect.content import ContentItem
-from posit.connect.tags import Tag
 
 from .api import load_mock_dict, load_mock_list
 
@@ -24,14 +22,14 @@ class TestTags:
         client = Client(api_key="12345", url="https://connect.example")
 
         # invoke
-        tags = client.tags.find()
+        tags = client.tags
 
         # assert
-        assert mock_get_tags.call_count == 1
         assert len(tags) == 28
+        assert mock_get_tags.call_count == 1
 
         for tag in tags:
-            assert isinstance(tag, Tag)
+            assert tag["id"]
 
     @responses.activate
     def test_find_tags_by_name(self):
@@ -47,14 +45,14 @@ class TestTags:
         client = Client(api_key="12345", url="https://connect.example")
 
         # invoke
-        tags = client.tags.find(name="academy")
+        tags = list(client.tags.fetch(name="academy"))
 
         # assert
         assert mock_get_tags.call_count == 1
         assert len(tags) == 1
 
         for tag in tags:
-            assert isinstance(tag, Tag)
+            assert tag["id"]
 
     @responses.activate
     def test_find_tags_by_parent(self):
@@ -65,14 +63,18 @@ class TestTags:
             json=load_mock_list("v1/tags?parent_id=3.json"),
             match=[matchers.query_param_matcher({"parent_id": "3"})],
         )
+        responses.get(
+            "https://connect.example/__api__/v1/tags/3",
+            json=load_mock_dict("v1/tags/3.json"),
+        )
 
         # setup
         client = Client(api_key="12345", url="https://connect.example")
 
         # invoke
-        by_str_tags = client.tags.find(parent_id="3")
-        parent_tag = Tag(client._ctx, "/v1/tags/3", id="3", name="Parent")
-        by_tag_tags = client.tags.find(parent=parent_tag)
+        by_str_tags = list(client.tags.fetch(parent_id="3"))
+        parent_tag = client.tags.find("3")
+        by_tag_tags = list(client.tags.fetch(parent=parent_tag))
 
         # assert
         assert mock_get_tags.call_count == 2
@@ -91,11 +93,11 @@ class TestTags:
         client = Client(api_key="12345", url="https://connect.example")
 
         # invoke
-        tag = client.tags.get("33")
+        tag = client.tags.find("33")
 
         # assert
         assert mock_get_tag.call_count == 1
-        assert isinstance(tag, Tag)
+        assert tag["id"] == "33"
 
     @responses.activate
     def test_create_tag(self):
@@ -103,12 +105,17 @@ class TestTags:
         mock_create_tag = responses.post(
             "https://connect.example/__api__/v1/tags",
             json=load_mock_dict("v1/tags/33.json"),
+            match=[matchers.json_params_matcher({"name": "academy", "parent_id": "3"})],
+        )
+        responses.get(
+            "https://connect.example/__api__/v1/tags/3",
+            json=load_mock_dict("v1/tags/3.json"),
         )
 
         # setup
         client = Client(api_key="12345", url="https://connect.example")
 
-        tag = Tag(client._ctx, "/v1/tags/1", id="3", name="Tag")
+        tag = client.tags.find("3")
 
         # invoke
         academy_tag_parent_id = client.tags.create(name="academy", parent_id=tag["id"])
@@ -132,6 +139,55 @@ class TestTags:
         assert academy_tag_parent_id["id"] == "33"
         assert academy_tag_parent_tag["id"] == "33"
 
+    @responses.activate
+    def test_find_rejects_invalid_identifier(self):
+        client = Client(api_key="12345", url="https://connect.example")
+
+        with pytest.raises(ValueError):
+            client.tags.find("")
+        with pytest.raises(TypeError):
+            client.tags.find(33)  # pyright: ignore[reportArgumentType]
+
+    @responses.activate
+    def test_find_by(self):
+        mock_get_tags = responses.get(
+            "https://connect.example/__api__/v1/tags",
+            json=load_mock_list("v1/tags?parent_id=3.json"),
+            match=[matchers.query_param_matcher({"name": "academy", "parent_id": "3"})],
+        )
+        responses.get(
+            "https://connect.example/__api__/v1/tags/3",
+            json=load_mock_dict("v1/tags/3.json"),
+        )
+
+        client = Client(api_key="12345", url="https://connect.example")
+        parent_tag = client.tags.find("3")
+
+        tag = client.tags.find_by(name="academy", parent=parent_tag)
+
+        assert mock_get_tags.call_count == 1
+        assert tag is not None
+        assert tag["name"] == "academy"
+        assert tag["parent_id"] == "3"
+
+    @responses.activate
+    def test_fetches_once_per_sequence(self):
+        mock_get_tags = responses.get(
+            "https://connect.example/__api__/v1/tags",
+            json=load_mock_list("v1/tags.json"),
+        )
+
+        client = Client(api_key="12345", url="https://connect.example")
+
+        tags = client.tags
+        assert len(tags) == 28
+        assert tags[0]["id"]
+        assert len(list(tags)) == 28
+        assert mock_get_tags.call_count == 1
+
+        assert len(client.tags) == 28
+        assert mock_get_tags.call_count == 2
+
 
 class TestTag:
     @responses.activate
@@ -150,11 +206,12 @@ class TestTag:
         client = Client(api_key="12345", url="https://connect.example")
 
         # invoke
-        tag = client.tags.get("33")
-        parent_tag = tag.parent_tag
+        tag = client.tags.find("33")
+        parent_tag = tag.parent
 
-        assert isinstance(parent_tag, Tag)
-        parent_parent_tag = parent_tag.parent_tag
+        assert parent_tag is not None
+        assert parent_tag["id"] == "3"
+        parent_parent_tag = parent_tag.parent
 
         # assert
         assert mock_get_3_tag.call_count == 1
@@ -179,8 +236,8 @@ class TestTag:
         client = Client(api_key="12345", url="https://connect.example")
 
         # invoke
-        tag = client.tags.get("3")
-        tag_children = tag.child_tags.find()
+        tag = client.tags.find("3")
+        tag_children = list(tag.children)
 
         # assert
         assert mock_get_3_tag.call_count == 1
@@ -189,7 +246,21 @@ class TestTag:
         assert len(tag_children) == 7
 
         for tag_child in tag_children:
-            assert isinstance(tag_child, Tag)
+            assert tag_child["id"]
+
+    @responses.activate
+    def test_tree_sequences_are_read_only(self):
+        responses.get(
+            "https://connect.example/__api__/v1/tags/3",
+            json=load_mock_dict("v1/tags/3.json"),
+        )
+
+        client = Client(api_key="12345", url="https://connect.example")
+        tag = client.tags.find("3")
+
+        for sequence in (tag.children, tag.descendants, tag.content):
+            for name in ("create", "fetch", "find", "find_by"):
+                assert not hasattr(sequence, name)
 
     @responses.activate
     def test_descendants(self):
@@ -207,8 +278,8 @@ class TestTag:
         client = Client(api_key="12345", url="https://connect.example")
 
         # invoke
-        tag = client.tags.get("3")
-        tag_children = tag.descendant_tags.find()
+        tag = client.tags.find("3")
+        tag_children = list(tag.descendants)
 
         # assert
         assert mock_get_3_tag.call_count == 1
@@ -217,7 +288,7 @@ class TestTag:
         assert len(tag_children) == 21
 
         for tag_child in tag_children:
-            assert isinstance(tag_child, Tag)
+            assert tag_child["id"]
 
     @responses.activate
     def test_content_with_tag(self):
@@ -231,14 +302,23 @@ class TestTag:
             json=load_mock_list("v1/tags/33/content.json"),
         )
 
+        responses.get(
+            "https://connect.example/__api__/v1/tags/3",
+            json=load_mock_dict("v1/tags/3.json"),
+        )
+        responses.get(
+            "https://connect.example/__api__/v1/tags/33",
+            json=load_mock_dict("v1/tags/33.json"),
+        )
+
         # setup
         client = Client(api_key="12345", url="https://connect.example")
-        tag3 = Tag(client._ctx, "/v1/tags/3", id="3", name="Tag3")
-        tag33 = Tag(client._ctx, "/v1/tags/33", id="33", name="Tag33")
+        tag3 = client.tags.find("3")
+        tag33 = client.tags.find("33")
 
         # invoke
-        tag3_content_items = tag3.content_items.find()
-        tag33_content_items = tag33.content_items.find()
+        tag3_content_items = list(tag3.content)
+        tag33_content_items = list(tag33.content)
 
         # assert
         assert mock_get_3_tag.call_count == 1
@@ -265,7 +345,7 @@ class TestTag:
         client = Client(api_key="12345", url="https://connect.example")
 
         # invoke
-        tag29 = client.tags.get("29")
+        tag29 = client.tags.find("29")
         tag29.destroy()
 
         # assert
@@ -283,16 +363,20 @@ class TestTag:
             "https://connect.example/__api__/v1/tags/33",
             json=load_mock_dict("v1/tags/33-patched.json"),
         )
+        responses.get(
+            "https://connect.example/__api__/v1/tags/3",
+            json=load_mock_dict("v1/tags/3.json"),
+        )
 
         # setup
         client = Client(api_key="12345", url="https://connect.example")
-        tag33 = client.tags.get("33")
+        tag33 = client.tags.find("33")
 
         # invoke
         tag33.update(name="academy-updated", parent_id=None)
         tag33.update(name="academy-updated", parent=None)
 
-        parent_tag = Tag(client._ctx, "/v1/tags/1", id="42", name="Parent")
+        parent_tag = client.tags.find("3")
         tag33.update(name="academy-updated", parent=parent_tag)
         tag33.update(name="academy-updated", parent_id=parent_tag["id"])
 
@@ -300,8 +384,8 @@ class TestTag:
         assert mock_get_33_tag.call_count == 1
         assert mock_update_33_tag.call_count == 4
 
-        # Asserting updated values are deferred to integration testing
-        # to avoid agreening with the mocked data
+        assert tag33["name"] == "academy-updated"
+        assert responses.calls[-1].request.body == b'{"name": "academy-updated", "parent_id": "3"}'
 
 
 class TestContentItemTags:
@@ -323,7 +407,7 @@ class TestContentItemTags:
         content_item = client.content.get(content_item_guid)
 
         # invoke
-        tags = content_item.tags.find()
+        tags = list(content_item.tags)
 
         # assert
         assert mock_get.call_count == 1
@@ -352,7 +436,7 @@ class TestContentItemTags:
         client = Client("https://connect.example", "12345")
         content_item = client.content.get(content_item_guid)
 
-        sub_tag = client.tags.get("33")
+        sub_tag = client.tags.find("33")
 
         # invoke
         content_item.tags.add(sub_tag["id"])
@@ -371,7 +455,7 @@ class TestContentItemTags:
         assert mock_tags_add.call_count == 2
 
     @responses.activate
-    def test_delete(self):
+    def test_remove(self):
         # behavior
         content_item_guid = "f2f37341-e21d-3d80-c698-a935ad614066"
         tag_id = "33"
@@ -392,18 +476,18 @@ class TestContentItemTags:
         client = Client("https://connect.example", "12345")
         content_item = client.content.get(content_item_guid)
 
-        sub_tag = client.tags.get("33")
+        sub_tag = client.tags.find("33")
 
         # invoke
-        content_item.tags.delete(sub_tag["id"])
-        content_item.tags.delete(sub_tag)
+        content_item.tags.remove(sub_tag["id"])
+        content_item.tags.remove(sub_tag)
 
         with pytest.raises(TypeError):
-            content_item.tags.delete(
+            content_item.tags.remove(
                 123,  # pyright: ignore[reportArgumentType]
             )
         with pytest.raises(ValueError):
-            content_item.tags.delete("")
+            content_item.tags.remove("")
 
         # assert
         assert mock_content_item_get.call_count == 1

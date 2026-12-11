@@ -17,7 +17,7 @@ from .oauth.types import OAuthIntegrationType, OAuthTokenType
 from .resources import _PaginatedResourceSequence
 from .sessions import Session
 from .system import System
-from .tags import Tags
+from .tags import Tags, _Tags
 from .tasks import Tasks, _Tasks
 from .users import User, Users
 from .vanities import Vanities, _Vanities
@@ -267,7 +267,7 @@ class Client(ContextManager):
 
         # If the audience is not provided and there are multiple associations,
         # we will try to find the Connect API integration GUID from the content resource.
-        current_content_associations = self.content.get().oauth.associations.find()
+        current_content_associations = list(self.content.get().oauth.associations)
         if audience is None and len(current_content_associations) > 1:
             connect_api_integration_guids = [
                 a["oauth_integration_guid"]
@@ -398,10 +398,10 @@ class Client(ContextManager):
 
         client = posit.connect.Client()
 
-        tags = client.tags.find()
+        tags = list(client.tags)
         ```
         """
-        return Tags(self._ctx, "v1/tags")
+        return _Tags(self._ctx, "v1/tags", uid="id")
 
     @property
     def tasks(self) -> Tasks:

@@ -27,12 +27,12 @@ from .bundles import Bundles, _Bundles
 from .context import requires
 from .env import EnvVars
 from .jobs import _Jobs
-from .oauth.associations import ContentItemAssociations
-from .permissions import Permissions
+from .oauth.associations import ContentItemAssociations, _ContentItemAssociations
+from .permissions import Permissions, _Permissions
 from .repository import ContentItemRepositoryMixin
 from .resources import Active, BaseResource, Resources, _ResourceSequence
 from .schedules import Schedules, _Schedules
-from .tags import ContentItemTags
+from .tags import _ContentItemTags
 from .vanities import VanityMixin
 from .variants import Variant, Variants
 
@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from .context import Context
     from .jobs import Jobs
     from .packages import ContentPackages
+    from .tags import ContentItemTags
     from .tasks import Task
 
 
@@ -132,7 +133,8 @@ class ContentItemOAuth(BaseResource):
 
     @property
     def associations(self) -> ContentItemAssociations:
-        return ContentItemAssociations(self._ctx, content_guid=self["content_guid"])
+        path = f"v1/content/{self['content_guid']}/oauth/integrations/associations"
+        return _ContentItemAssociations(self._ctx, path, uid="oauth_integration_guid")
 
 
 class ContentItemOwner(BaseResource):
@@ -652,7 +654,8 @@ class ContentItem(Active, ContentItemRepositoryMixin, VanityMixin, BaseResource)
 
     @property
     def permissions(self) -> Permissions:
-        return Permissions(self._ctx, self["guid"])
+        path = posixpath.join(self._path, "permissions")
+        return _Permissions(self._ctx, path, uid="id")
 
     @property
     def owner(self) -> dict:
@@ -778,12 +781,7 @@ class ContentItem(Active, ContentItemRepositoryMixin, VanityMixin, BaseResource)
     @property
     def tags(self) -> ContentItemTags:
         path = f"v1/content/{self['guid']}/tags"
-        return ContentItemTags(
-            self._ctx,
-            path,
-            tags_path="v1/tags",
-            content_guid=self["guid"],
-        )
+        return _ContentItemTags(self._ctx, path, tags_path="v1/tags")
 
     @property
     def jobs(self) -> Jobs:
