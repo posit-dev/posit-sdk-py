@@ -1,3 +1,5 @@
+import pytest
+
 from posit import connect
 
 
@@ -63,12 +65,8 @@ class TestUser:
 
     def test_lock_self(self):
         me = self.client.me
-        try:
+        with pytest.raises(RuntimeError):
             me.lock()
-        except RuntimeError:
-            pass
-        else:
-            raise AssertionError("locking your own account without force should fail")
         assert not self.client.me["locked"]
 
     # Also tests Groups.members

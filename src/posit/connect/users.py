@@ -58,6 +58,8 @@ class _FetchUsers(TypedDict):
 
 
 class User(Resource, Protocol):
+    """A user of the Connect server."""
+
     @property
     def content(self) -> Content:
         """The content owned by the user.
@@ -276,6 +278,8 @@ class UserGroups(ResourceSequence["Group"], Protocol):  # pyright: ignore[report
 
 @runtime_checkable
 class Users(ResourceSequence[User], Protocol):
+    """The users on the Connect server."""
+
     def create(self, **attributes: Unpack[_CreateUser]) -> User:
         """
         Create a new user with the specified attributes.

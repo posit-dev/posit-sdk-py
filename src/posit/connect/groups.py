@@ -213,12 +213,14 @@ class GroupMembers(Resources):
         * https://docs.posit.co/connect/api/#get-/v1/groups/-group_guid-/members
         """
         # Avoid circular import
-        from .users import _Users
+        from .users import _User
 
         path = f"v1/groups/{self._group_guid}/members"
         paginator = Paginator(self._ctx, path)
-        users = _Users(self._ctx, "v1/users")
-        return [users._to_resource(member) for member in paginator.fetch_results()]
+        return [
+            _User(self._ctx, f"v1/users/{member['guid']}", **member)
+            for member in paginator.fetch_results()
+        ]
 
     def count(self) -> int:
         """Count the number of group members.
