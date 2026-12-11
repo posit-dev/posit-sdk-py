@@ -1964,3 +1964,19 @@ def test_only_emphasis_of_at_most_300_characters_is_removed(length: int, label: 
     message = _reply_for(_citation(f"Revenue is {'x' * length} today."), exchange)
 
     assert message["metadata"]["commons"]["provenance"] == label
+
+
+def test_agent_skill_is_exported_from_the_module():
+    assert a2a.AgentSkill is AgentSkill
+    assert "AgentSkill" in a2a.__all__
+
+
+def test_skill_built_from_the_exported_type_is_listed_on_the_card():
+    skill = a2a.AgentSkill(id="count", name="Count", description="Counts rows.", tags=["data"])
+
+    with TestClient(
+        a2a.create_app(Factory(), name="Agent", description="Agent.", skills=[skill])
+    ) as client:
+        card = client.get(CARD_PATH).json()
+
+    assert [(item["id"], item["name"]) for item in card["skills"]] == [("count", "Count")]

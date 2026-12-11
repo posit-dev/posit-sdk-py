@@ -138,6 +138,7 @@ try:
         AgentCard,
         AgentInterface,
         AgentProvider,
+        AgentSkill,
         APIKeySecurityScheme,
         Part,
         SecurityRequirement,
@@ -159,13 +160,14 @@ if TYPE_CHECKING:
     from a2a.server.agent_execution import RequestContext
     from a2a.server.context import ServerCallContext
     from a2a.server.events.event_queue import EventQueue
-    from a2a.types import AgentSkill, ListTasksRequest, ListTasksResponse, Message
+    from a2a.types import ListTasksRequest, ListTasksResponse, Message
     from starlette.types import ASGIApp, Receive, Scope, Send
 
 __all__ = [
     "A2ARequest",
     "Agent",
     "AgentFactory",
+    "AgentSkill",
     "create_app",
     "current_request",
 ]
@@ -374,7 +376,8 @@ def create_app(
     description
         The agent's description.
     skills
-        The skills that the agent card lists.
+        The skills that the agent card lists. Build each one with `AgentSkill`, which this module
+        re-exports from ``a2a-sdk``.
     version
         The agent's version.
     max_contexts
