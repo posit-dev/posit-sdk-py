@@ -19,7 +19,7 @@ class TestContent:
         cls.content.destroy()
         assert len(cls.client.content) == 0
 
-    def test_count(self):
+    def test_len(self):
         assert len(self.client.content) == 1
 
     def test_find(self):

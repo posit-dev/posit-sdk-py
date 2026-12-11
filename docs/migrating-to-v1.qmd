@@ -360,4 +360,6 @@ New: `client.content` and `user.content` are sequences: iterate, index or take t
 
 `user.content` is the same sequence narrowed to one owner, so every call above works on it and `fetch` cannot widen it to another owner. `user.content.find(guid)` and `user.content.create(...)` are not narrowed: they find any content item and create content owned by the caller, as before.
 
+Removed: `find_one` and `count`, replaced as in the table, and the `owner_guid` attribute of the sequence, which has no replacement.
+
 `Content` is now a type that describes a sequence of content items. It can be used in type hints but cannot be constructed.

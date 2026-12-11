@@ -975,6 +975,8 @@ class Content(ResourceSequence[ContentItem], Protocol):
     def fetch(
         self,
         *,
+        name: Optional[str] = None,
+        owner_guid: Optional[str] = None,
         include: Optional[_Include | list[_Include]] = None,
         **conditions: Any,
     ) -> Iterable[ContentItem]:
@@ -1118,15 +1120,19 @@ class _Content(_ResourceSequence, Content):
     def fetch(  # pyright: ignore[reportIncompatibleMethodOverride]
         self,
         *,
+        name: Optional[str] = None,
+        owner_guid: Optional[str] = None,
         include: Optional[_Include | list[_Include]] = None,
         **conditions: Any,
     ) -> Iterable[ContentItem]:
-        if isinstance(include, list):
-            include = ",".join(include)  # pyright: ignore[reportAssignmentType]
+        if name is not None:
+            conditions["name"] = name
         if include is not None:
-            conditions["include"] = include
+            conditions["include"] = ",".join(include) if isinstance(include, list) else include
         if self._owner_guid:
-            conditions["owner_guid"] = self._owner_guid
+            owner_guid = self._owner_guid
+        if owner_guid is not None:
+            conditions["owner_guid"] = owner_guid
         return super().fetch(**conditions)
 
     def find(self, guid: Optional[str] = None, /) -> ContentItem:  # pyright: ignore[reportIncompatibleMethodOverride]

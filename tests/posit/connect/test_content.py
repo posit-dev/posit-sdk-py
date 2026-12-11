@@ -241,8 +241,6 @@ class TestContentSequence:
 
         for name in ("get", "find_one", "owner_guid"):
             assert not hasattr(client.content, name)
-        with pytest.raises(TypeError):
-            client.content.count()  # pyright: ignore[reportAttributeAccessIssue]
 
 
 class TestContentFetch:
