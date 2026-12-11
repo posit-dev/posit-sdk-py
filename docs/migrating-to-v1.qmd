@@ -266,3 +266,32 @@ Removed: `find_one` on all three sequences, and the `UsageEvent.from_event`, `fr
 `find_by` also sends its conditions to Connect as query parameters, as it does for every resource. Connect ignores the ones it does not filter on.
 
 `Usage`, `UsageEvent`, `Visits`, `VisitEvent`, `ShinyUsage` and `ShinyUsageEvent` are now types that describe the sequences and their events. They can be used in type hints but cannot be constructed.
+
+## Groups
+
+| Before | After |
+|---|---|
+| `client.groups.find()` | `client.groups`, or `client.groups.fetch()` |
+| `client.groups.find(prefix=...)` | `client.groups.fetch(prefix=...)` |
+| `client.groups.find_one(prefix=...)` | `client.groups.find_by(prefix=...)` |
+| `client.groups.find_one()` | `next(iter(client.groups), None)` |
+| `client.groups.get(guid)` | `client.groups.find(guid)` |
+| `client.groups.count()` | `len(client.groups)` |
+| `group.delete()` | `group.destroy()` |
+| `group.members.find()` | `group.members`, or `group.members.fetch()` |
+| `group.members.count()` | `len(group.members)` |
+| `group.members.delete(user)` | `group.members.remove(user)` |
+| `group.members.delete(user_guid=...)` | `group.members.remove(user_guid=...)` |
+| `group.name` | `group["name"]` |
+
+Unchanged: `client.groups.create(name=..., unique_id=...)`, `group.members.add(user)` and `group.members.add(user_guid=...)`.
+
+New: `client.groups.find_by(**conditions)` also accepts field values, such as `client.groups.find_by(name="Friends")`. `prefix` is sent to Connect as a filter; any other condition is compared with the group's fields as groups are read.
+
+Removed: `client.groups.get`, `find_one` and `count`, `group.delete`, and `group.members.find`, `count` and `delete`, each replaced as in the table. `client.groups.find()` no longer returns a list; `find` takes a guid.
+
+`client.groups` reads groups a page at a time. `client.groups[0]`, a loop that stops early and `find_by` ask only for the pages they reach, while `len(client.groups)` reads every page; it no longer asks Connect for the total alone. `fetch()` returns an iterable, not a list; wrap it in `list()` if you need to index it or take its length.
+
+`group.members` is a sequence of users: iterate, index or take its `len`. It asks Connect once, reading every page, so read the property again after `add` or `remove`; `len(group.members)` no longer asks Connect for the total alone. `group.members.remove(user)` replaces `delete` because it takes the user out of the group and leaves the user on the server. Take care with the old names: every sequence has a `count(value)` method that counts occurrences of a value, so a leftover `group.members.count()` or `client.groups.count()` fails with a `TypeError`, not an `AttributeError`.
+
+`Group`, `Groups` and `GroupMembers` are now types that describe a group, the groups on a server and the users in a group. They can be used in type hints but cannot be constructed, and `isinstance(x, Group)` no longer works.

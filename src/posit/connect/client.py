@@ -10,7 +10,7 @@ from .config import Config
 from .content import Content
 from .context import Context, ContextManager, requires
 from .environments import _Environments
-from .groups import Groups
+from .groups import Groups, _Groups
 from .metrics.metrics import Metrics
 from .oauth.oauth import OAuth
 from .oauth.types import OAuthIntegrationType, OAuthTokenType
@@ -315,7 +315,7 @@ class Client(ContextManager):
         Groups
             The groups resource interface.
         """
-        return Groups(self._ctx)
+        return _Groups(self._ctx, "v1/groups")
 
     @property
     def me(self) -> User:

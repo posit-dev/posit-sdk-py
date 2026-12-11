@@ -6,7 +6,6 @@ import responses
 from responses import matchers
 
 from posit.connect.client import Client
-from posit.connect.groups import Group
 
 from .api import load_mock, load_mock_dict
 
@@ -231,7 +230,7 @@ class TestUserGroups:
         client = Client("https://connect.example/", "12345")
 
         user = client.users.find(user_guid)
-        new_group = Group(client._ctx, guid=group_guid)
+        new_group = client.groups.find(group_guid)
         # Add via Group
         user.groups.add(new_group)
         # Add via guid
@@ -263,7 +262,7 @@ class TestUserGroups:
         client = Client("https://connect.example/", "12345")
 
         user = client.users.find(user_guid)
-        group = Group(client._ctx, guid=group_guid)
+        group = client.groups.find(group_guid)
 
         # Remove via Group
         user.groups.remove(group)
