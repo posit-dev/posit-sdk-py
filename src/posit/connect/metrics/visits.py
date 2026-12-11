@@ -28,7 +28,7 @@ class VisitEvent(Resource, Protocol):
     data_version : int
         The version of the data.
     path : str
-        The path requested by the user.
+        The path requested by the user. Absent on Connect 2023.10 and earlier.
     """
 
 

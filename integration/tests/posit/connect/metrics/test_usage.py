@@ -1,9 +1,13 @@
 import time
 from pathlib import Path
 
+import pytest
 import requests
+from packaging import version
 
 from posit import connect
+
+from .. import CONNECT_VERSION
 
 BUNDLE_PATH = (
     Path(__file__).parent
@@ -27,6 +31,10 @@ USAGE_FIELDS = {
 }
 
 
+@pytest.mark.skipif(
+    CONNECT_VERSION <= version.parse("2023.01.1"),
+    reason="Quarto not available, so no content can be rendered and visited",
+)
 class TestUsageMetrics:
     """Visits, shiny usage and the usage that combines them.
 
@@ -71,7 +79,6 @@ class TestUsageMetrics:
             assert visit["time"]
             assert visit["data_version"] >= 1
             assert visit["bundle_id"] is not None
-            assert "path" in visit
 
     def test_visits_by_min_data_version(self):
         assert list(self.client.metrics.visits.fetch(content_guid=self.guid, min_data_version=1))
@@ -134,7 +141,7 @@ class TestUsageMetrics:
             assert event["content_guid"] == self.guid
             assert event["started"] == visit["time"]
             assert event["ended"] == visit["time"]
-            assert event["path"] == visit["path"]
+            assert event["path"] == visit.get("path")
             assert event["bundle_id"] == visit["bundle_id"]
 
     def test_usage_by_min_data_version(self):
@@ -166,7 +173,7 @@ class TestUsageMetrics:
         visit = self.client.metrics.visits.find_by(user_guid=user_guid)
         assert visit is not None
         assert visit["user_guid"] == user_guid
-        event = self.client.metrics.usage.find_by(user_guid=user_guid, path=visit["path"])
+        event = self.client.metrics.usage.find_by(user_guid=user_guid, path=visit.get("path"))
         assert event is not None
         assert event["user_guid"] == user_guid
         assert self.client.metrics.shiny_usage.find_by(user_guid=user_guid) is None

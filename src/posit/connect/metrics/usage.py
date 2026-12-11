@@ -35,7 +35,8 @@ class UsageEvent(Resource, Protocol):
     data_version : int
         The version of the data.
     path : str | None
-        The path requested by the user. `None` for Shiny sessions.
+        The path requested by the user. `None` for Shiny sessions, and for visits recorded by
+        Connect 2023.10 and earlier.
     """
 
 
@@ -132,7 +133,8 @@ def _from_visit(visit: VisitEvent) -> dict[str, Any]:
         "started": visit["time"],
         "ended": visit["time"],
         "data_version": visit["data_version"],
-        "path": visit["path"],
+        # Connect 2023.10 and earlier do not record the path of a visit.
+        "path": visit.get("path"),
     }
 
 

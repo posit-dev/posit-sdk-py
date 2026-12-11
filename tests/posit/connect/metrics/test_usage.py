@@ -69,6 +69,27 @@ class TestUsageFields:
         }
 
     @responses.activate
+    def test_from_visit_without_path(self):
+        visit = {
+            "content_guid": "bd1d2285-6c80-49af-8a83-a200effe3cb3",
+            "user_guid": "08e3a41d-1f8e-47f2-8855-f05ea3b0d4b2",
+            "variant_key": "HidI2Kwq",
+            "rendering_id": 7,
+            "bundle_id": 33,
+            "time": "2018-09-15T18:00:00-05:00",
+            "data_version": 1,
+        }
+        responses.get(
+            f"https://connect.example/__api__/{VISITS}",
+            json={"paging": {}, "results": [visit]},
+        )
+        c = connect.Client("https://connect.example", "12345")
+
+        event = c.metrics.usage[0]
+
+        assert event["path"] is None
+
+    @responses.activate
     def test_no_attribute_access(self):
         mock_pages(VISITS)
         c = connect.Client("https://connect.example", "12345")
