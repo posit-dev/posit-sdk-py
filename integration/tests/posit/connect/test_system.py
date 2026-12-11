@@ -28,7 +28,7 @@ class _DeployedContent:
 
     @classmethod
     def teardown_class(cls):
-        cls.content.delete()
+        cls.content.destroy()
 
 
 @requires_runtime_caches

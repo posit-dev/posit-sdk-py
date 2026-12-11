@@ -13,7 +13,7 @@ class TestEnvVars:
 
     @classmethod
     def teardown_class(cls):
-        cls.content.delete()
+        cls.content.destroy()
         assert cls.client.content.count() == 0
 
     def test_clear(self):

@@ -16,7 +16,7 @@ class TestContent:
 
     @classmethod
     def teardown_class(cls):
-        cls.content.delete()
+        cls.content.destroy()
         assert cls.client.content.count() == 0
 
     def test_count(self):
@@ -74,7 +74,7 @@ class TestContent:
             # restart
             content.restart()
         finally:
-            content.delete()
+            content.destroy()
 
     @pytest.mark.skipif(
         CONNECT_VERSION <= version.parse("2023.01.1"),
@@ -94,7 +94,7 @@ class TestContent:
         task = content.render()
         task.wait_for()
         # delete content
-        content.delete()
+        content.destroy()
 
     @pytest.mark.skipif(
         CONNECT_VERSION < version.parse("2025.12.0"),
@@ -129,7 +129,7 @@ class TestContent:
             # The flask bundle has Flask as a dependency
             assert "flask" in lockfile.text.lower() or "Flask" in lockfile.text
         finally:
-            content.delete()
+            content.destroy()
 
     @pytest.mark.skipif(
         CONNECT_VERSION < version.parse("2025.12.0"),
@@ -159,4 +159,129 @@ class TestContent:
             assert lockfile.python_version is not None
             assert lockfile.text is not None
         finally:
-            content.delete()
+            content.destroy()
+
+
+class TestContentItem:
+    @classmethod
+    def setup_class(cls):
+        cls.client = connect.Client()
+        cls.content = cls.client.content.create(name="example-content-item")
+        path = Path("../../../resources/connect/bundles/example-flask-minimal/bundle.tar.gz")
+        cls.bundle_path = str((Path(__file__).parent / path).resolve())
+
+    @classmethod
+    def teardown_class(cls):
+        cls.content.destroy()
+        assert cls.client.content.count() == 0
+
+    def test_update(self):
+        self.content.update(title="Updated title")
+        assert self.content["title"] == "Updated title"
+        assert self.client.content.get(self.content["guid"])["title"] == "Updated title"
+
+    def test_owner_field(self):
+        me = self.client.me
+        item = self.client.content.get(self.content["guid"])
+        assert item["owner"]["guid"] == me["guid"]
+        assert item["owner"]["username"] == me["username"]
+        assert "email" not in item["owner"]
+        assert item.owner["guid"] == me["guid"]
+        assert item.owner["email"] == me["email"]
+
+    def test_app_mode_before_deploy(self):
+        content = self.client.content.create(name="example-undeployed")
+        try:
+            assert not content.is_interactive
+            assert not content.is_rendered
+            with pytest.raises(ValueError):
+                content.render()
+            with pytest.raises(ValueError):
+                content.restart()
+        finally:
+            content.destroy()
+
+    def test_related_sequences_start_empty(self):
+        content = self.client.content.create(name="example-related")
+        try:
+            assert len(content.bundles) == 0
+            assert len(content.environment_variables) == 0
+            assert len(content.permissions) == 0
+            assert len(content.tags) == 0
+            assert len(content.jobs) == 0
+        finally:
+            content.destroy()
+
+    @pytest.mark.skipif(
+        CONNECT_VERSION <= version.parse("2024.06.0"),
+        reason="OAuth Integrations not supported.",
+    )
+    def test_oauth_associations(self):
+        assert list(self.content.oauth.associations) == []
+
+    @pytest.mark.skipif(
+        CONNECT_VERSION < version.parse("2024.11.0"),
+        reason="Packages endpoint not available",
+    )
+    def test_deploy(self):
+        content = self.client.content.create(name="example-deploy")
+        try:
+            bundle = content.bundles.create(self.bundle_path)
+            task = content.deploy()
+            task.wait_for()
+            assert task["code"] == 0
+
+            item = self.client.content.get(content["guid"])
+            assert item["bundle_id"] == bundle["id"]
+            assert item.is_interactive
+            assert not item.is_rendered
+            assert len(item.jobs) >= 0
+            assert "flask" in [package["name"].lower() for package in item.packages]
+        finally:
+            content.destroy()
+
+    def test_vanity(self):
+        content = self.client.content.create(name="example-vanity")
+        try:
+            assert content.vanity is None
+
+            created = content.create_vanity(path="example-vanity")
+            assert created["path"] == "/example-vanity/"
+            assert created["content_guid"] == content["guid"]
+
+            vanity = content.vanity
+            assert vanity is not None
+            assert vanity["path"] == "/example-vanity/"
+
+            vanity.destroy()
+            assert content.vanity is None
+        finally:
+            content.destroy()
+
+    def test_repository(self):
+        content = self.client.content.create(name="example-repository")
+        try:
+            assert content.repository is None
+
+            created = content.create_repository(
+                repository="https://github.com/posit-dev/posit-sdk-py",
+                branch="main",
+                directory="integration/resources/connect/bundles/example-quarto-minimal",
+                polling=False,
+            )
+            assert created["branch"] == "main"
+
+            repository = content.repository
+            assert repository is not None
+            assert repository["repository"] == "https://github.com/posit-dev/posit-sdk-py"
+
+            repository.destroy()
+            assert content.repository is None
+        finally:
+            content.destroy()
+
+    def test_destroy(self):
+        content = self.client.content.create(name="example-delete")
+        guid = content["guid"]
+        assert content.destroy() is None
+        assert guid not in [item["guid"] for item in self.client.content.find()]

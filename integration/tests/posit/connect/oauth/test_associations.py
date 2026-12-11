@@ -75,7 +75,7 @@ class TestAssociations:
         assert len(cls.client.oauth.integrations) == 0
 
         # Destroy created content
-        cls.content.delete()
+        cls.content.destroy()
 
         # Assert that no content exists
         assert cls.client.content.count() == 0

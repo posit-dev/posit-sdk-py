@@ -144,7 +144,7 @@ def schedules(client: Client) -> Schedules:
             f"https://connect.example.com/__api__/applications/{guid}/variants",
             json=load_mock(f"applications/{guid}/variants.json"),
         )
-        variant = client.content.get(guid)._default_variant
+        variant = client.content.get(guid)._default_variant  # pyright: ignore[reportAttributeAccessIssue]
     with pytest.warns(FutureWarning, match="experimental"):
         return variant.schedules
 

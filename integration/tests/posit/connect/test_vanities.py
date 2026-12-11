@@ -18,14 +18,14 @@ class TestVanities:
         assert len(vanities) == 0
 
         # Set
-        content.vanity = "example"
+        content.create_vanity(path="example")
 
         # Get
         vanities = self.client.vanities
         assert len(vanities) == 1
 
         # Cleanup
-        content.delete()
+        content.destroy()
 
         vanities = self.client.vanities
         assert len(vanities) == 0
@@ -37,18 +37,19 @@ class TestVanities:
         assert content.vanity is None
 
         # Set
-        content.vanity = "example"
+        content.create_vanity(path="example")
 
         # Get
         vanity = content.vanity
-        assert vanity == "/example/"
+        assert vanity is not None
+        assert vanity["path"] == "/example/"
 
         # Delete
-        del content.vanity
+        vanity.destroy()
         assert content.vanity is None
 
         # Cleanup
-        content.delete()
+        content.destroy()
 
     def test_destroy(self):
         content = self.client.content.create(name="example")
@@ -57,24 +58,22 @@ class TestVanities:
         assert content.vanity is None
 
         # Set
-        content.vanity = "example"
+        content.create_vanity(path="example")
 
         # Get
-        vanity = content.find_vanity()
-        assert vanity
+        vanity = self.client.vanities.find(content["guid"])
         assert vanity["path"] == "/example/"
 
         # Delete
         vanity.destroy()
-        content.reset_vanity()
         assert content.vanity is None
 
         # Cleanup
-        content.delete()
+        content.destroy()
 
     def test_all_fields(self):
         content = self.client.content.create(name="example")
-        content.vanity = "example"
+        content.create_vanity(path="example")
 
         vanity = self.client.vanities[0]
         assert vanity["path"] == "/example/"
@@ -82,11 +81,11 @@ class TestVanities:
         assert vanity["created_time"]
 
         # Cleanup
-        content.delete()
+        content.destroy()
 
     def test_destroy_from_all(self):
         content = self.client.content.create(name="example")
-        content.vanity = "example"
+        content.create_vanity(path="example")
 
         vanity = self.client.vanities[0]
         vanity.destroy()
@@ -94,7 +93,7 @@ class TestVanities:
         assert len(self.client.vanities) == 0
 
         # Cleanup
-        content.delete()
+        content.destroy()
 
     def test_create_vanity(self):
         first = self.client.content.create(name="first")
@@ -110,21 +109,21 @@ class TestVanities:
         assert [v["content_guid"] for v in self.client.vanities] == [second["guid"]]
 
         # Cleanup
-        first.delete()
-        second.delete()
+        first.destroy()
+        second.destroy()
 
     def test_fetch(self):
         content = self.client.content.create(name="example")
-        content.vanity = "example"
+        content.create_vanity(path="example")
 
         assert [v["path"] for v in self.client.vanities.fetch()] == ["/example/"]
 
         # Cleanup
-        content.delete()
+        content.destroy()
 
     def test_find_by(self):
         content = self.client.content.create(name="example")
-        content.vanity = "example"
+        content.create_vanity(path="example")
 
         vanity = self.client.vanities.find_by(content_guid=content["guid"])
         assert vanity is not None
@@ -138,4 +137,4 @@ class TestVanities:
         assert len(self.client.vanities) == 0
 
         # Cleanup
-        content.delete()
+        content.destroy()

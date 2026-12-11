@@ -26,6 +26,11 @@ def _content(client: Client):
     return client.content.get(GUID)
 
 
+def _variants(client):
+    # Variants are private to the content item, so its public type does not declare them.
+    return _content(client)._variants  # pyright: ignore[reportAttributeAccessIssue]
+
+
 def _mock_variants():
     return responses.get(VARIANTS_URL, json=load_mock(f"applications/{GUID}/variants.json"))
 
@@ -35,7 +40,7 @@ class TestVariants:
     def test_is_a_sequence_of_variants(self, client):
         get_variants = _mock_variants()
 
-        variants = _content(client)._variants
+        variants = _variants(client)
 
         assert isinstance(variants, Variants)
         assert len(variants) == 1
@@ -46,10 +51,8 @@ class TestVariants:
     @responses.activate
     def test_each_access_reads_again(self, client):
         get_variants = _mock_variants()
-        content = _content(client)
-
-        assert len(content._variants) == 1
-        assert len(content._variants) == 1
+        assert len(_variants(client)) == 1
+        assert len(_variants(client)) == 1
 
         assert get_variants.call_count == 2
 
@@ -57,13 +60,13 @@ class TestVariants:
     def test_no_variants(self, client):
         responses.get(VARIANTS_URL, body="null", content_type="application/json")
 
-        assert list(_content(client)._variants) == []
+        assert list(_variants(client)) == []
 
     @responses.activate
     def test_fetch(self, client):
         get_variants = _mock_variants()
 
-        variants = list(_content(client)._variants.fetch())
+        variants = list(_variants(client).fetch())
 
         assert [variant["id"] for variant in variants] == [6627]
         assert get_variants.call_count == 1
@@ -73,7 +76,7 @@ class TestVariants:
         variant_json = load_mock(f"applications/{GUID}/variants.json")[0]
         get_variant = responses.get(VARIANT_URL, json=variant_json)
 
-        variant = _content(client)._variants.find(6627)
+        variant = _variants(client).find(6627)
 
         assert variant["key"] == "txvRW8SG"
         assert get_variant.call_count == 1
@@ -85,7 +88,7 @@ class TestVariants:
             json=load_mock(f"applications/{GUID}/variants.json"),
             match=[matchers.query_param_matcher({})],
         )
-        variants = _content(client)._variants
+        variants = _variants(client)
 
         found = variants.find_by(is_default=True)
         assert found is not None
@@ -102,7 +105,7 @@ class TestVariantRender:
             f"{VARIANT_URL}/render", json=load_mock("variants/6627/render.json")
         )
 
-        task = _content(client)._variants[0].render()
+        task = _variants(client)[0].render()
 
         assert task["id"] == "jXhOhdm5OOSkGhJw"
         assert task.is_finished
@@ -116,7 +119,7 @@ class TestVariantSchedules:
         get_schedules = responses.get(
             f"{VARIANT_URL}/schedules", json=load_mock("variants/6627/schedules.json")
         )
-        variant = _content(client)._variants[0]
+        variant = _variants(client)[0]
 
         with pytest.warns(FutureWarning, match="experimental"):
             schedules = variant.schedules
@@ -146,7 +149,7 @@ class TestVariantSendMail:
             body="",
             status=200,
         )
-        variant = _content(client)._variants[0]
+        variant = _variants(client)[0]
 
         kwargs = {} if to is None else {"to": to}
         with pytest.warns(FutureWarning, match="send_mail.*experimental"):

@@ -83,13 +83,13 @@ Removed: passing a dictionary to `permission.update`; pass fields by name.
 | Before | After |
 |---|---|
 | `client.vanities.all()` | `client.vanities`, or `client.vanities.fetch()` |
-| `Vanity(ctx, **fields)` | Not constructible; read one from `client.vanities` or `content.find_vanity()` |
+| `Vanity(ctx, **fields)` | Not constructible; read one from `client.vanities` or `content.vanity` |
 
-Unchanged: `vanity.destroy()`, and everything on a content item: reading, setting and deleting `content.vanity`, `content.create_vanity(path=..., force=...)`, `content.find_vanity()` and `content.reset_vanity()`.
+Unchanged: `vanity.destroy()` and `content.create_vanity(path=..., force=...)`. The vanity of a content item, `content.vanity`, did change: see [Content item](#content-item).
 
 New: `client.vanities.find(content_guid)`, which finds the vanity of a content item, and `client.vanities.find_by(**conditions)`, for example `client.vanities.find_by(path="/my-dashboard/")`.
 
-Connect creates a vanity through its content item, so `client.vanities` has no `create`. Use `content.create_vanity()` or assign `content.vanity`.
+Connect creates a vanity through its content item, so `client.vanities` has no `create`. Use `content.create_vanity()`.
 
 `Vanity` and `Vanities` are now types that describe a vanity and the vanities on a server. They can be used in type hints but cannot be constructed, and `Vanity.AfterDestroyCallback` and `Vanity.VanityAttributes` are removed.
 
@@ -241,3 +241,36 @@ New: `client.users.find_by(**conditions)` also accepts field values, such as `cl
 `user.groups` is a sequence: iterate, index or take its `len`. It asks Connect once, so read the property again after `add` or `remove`. `user.groups.remove(group)` replaces `delete` because it takes the user out of the group and leaves the group itself on the server.
 
 `User`, `Users` and `UserGroups` are now types that describe a user, the users on a server and the groups of a user. They can be used in type hints but cannot be constructed, and `isinstance(x, User)` no longer works. `User.UpdateUser`, `Users.CreateUser` and `Users.FindUser` are removed.
+
+## Content item
+
+| Before | After |
+|---|---|
+| `content.delete()` | `content.destroy()` |
+| `content.name` | `content["name"]` |
+| `content.vanity` (the path, a string) | `content.vanity["path"]`, after checking `content.vanity` is not `None` |
+| `content.vanity = "my-dashboard"` | `content.create_vanity(path="my-dashboard")` |
+| `del content.vanity` | `content.vanity.destroy()` |
+| `content.find_vanity()` | `content.vanity` |
+| `content.reset_vanity()` | Not needed; `content.vanity` asks Connect on every access |
+| `content.owner` (basic details when the item included them) | `content["owner"]` for the basic details, `content.owner` for the full user |
+| `content.oauth["content_guid"]` | `content["guid"]` |
+
+Unchanged: `content.update(...)`, `content.deploy()`, `content.render()`, `content.restart()`, `content.is_interactive`, `content.is_rendered`, `content.create_vanity(path=..., force=...)`, `content.repository`, `content.create_repository(...)`, `content.oauth.associations`, `content.get_lockfile()`, and the sequences a content item hands out: `content.bundles`, `content.environment_variables`, `content.permissions`, `content.tags`, `content.jobs`, `content.packages` and `content.schedule`. Finding and creating content through `client.content` is also unchanged for now.
+
+`content.vanity` is now the vanity itself, or `None` when the content item has none. It used to be the vanity's path as a string, so code that prints or compares it changes meaning without failing: read `content.vanity["path"]` where you want the path.
+
+```python
+vanity = content.vanity
+if vanity is not None:
+    print(vanity["path"])
+    vanity.destroy()
+```
+
+`content.vanity` and `content.repository` ask Connect on every access and keep nothing, so reading one twice costs two requests; keep the result in a variable to reuse it. Only a missing vanity or repository gives `None`. Any other error is raised, where `content.repository` used to return `None` for an error such as a missing permission.
+
+`content.owner` always asks Connect for the user, once per access, and returns the full `User`. It no longer returns the basic details from `content["owner"]` or writes them into the content item. `content["owner"]` is the plain dictionary Connect sends when the content item is requested with `include=owner`, as `client.content.get()` does; it is absent otherwise.
+
+`content.oauth` is no longer a mapping; it only gives `content.oauth.associations`.
+
+`ContentItem` and `ContentItemOAuth` are now types that describe a content item and its OAuth settings. They can be used in type hints but cannot be constructed, and `isinstance(x, ContentItem)` no longer works. `ContentItemOwner`, `VanityMixin` and `ContentItemRepositoryMixin` are removed. `Lockfile` is unchanged.
