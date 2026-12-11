@@ -31,6 +31,12 @@ class TestPackages:
         assert list(self.client.packages)
         assert list(self.content.packages)
 
+    def test_reading_part_then_all_of_a_sequence_agrees(self):
+        packages = self.client.packages
+        first = packages[0]
+        assert first == list(packages)[0]
+        assert len(packages) == len(list(packages))
+
     def test_find_by(self):
         package = self.client.packages.find_by(name="flask")
         assert package
