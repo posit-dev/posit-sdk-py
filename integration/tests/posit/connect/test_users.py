@@ -129,7 +129,7 @@ class TestUserContent:
 
     @classmethod
     def teardown_class(cls):
-        assert cls.content.delete() is None
+        assert cls.content.destroy() is None
         assert cls.me.content.count() == 0
 
     def test_count(self):

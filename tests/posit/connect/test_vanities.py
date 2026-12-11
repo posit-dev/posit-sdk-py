@@ -1,7 +1,9 @@
+import pytest
 import responses
 from responses.matchers import json_params_matcher, query_param_matcher
 
 from posit import connect
+from posit.connect.errors import ClientError
 
 from .api import load_mock
 
@@ -104,18 +106,29 @@ class TestVanityDestroy:
 
 class TestContentItemVanity:
     @responses.activate
-    def test_vanity_getter_returns_path(self):
+    def test_vanity_returns_the_vanity(self):
+        responses.get(VANITY_URL, json=VANITY)
+
+        c = connect.Client("https://connect.example", "12345")
+        vanity = content_item(c).vanity
+
+        assert vanity == VANITY
+        assert vanity is not None
+        assert vanity["path"] == "/my-dashboard/"
+
+    @responses.activate
+    def test_vanity_asks_connect_on_every_access(self):
         mock_get = responses.get(VANITY_URL, json=VANITY)
 
         c = connect.Client("https://connect.example", "12345")
         content = content_item(c)
+        content.vanity  # noqa: B018
+        content.vanity  # noqa: B018
 
-        assert content.vanity == "/my-dashboard/"
-        assert content.vanity == "/my-dashboard/"
-        assert mock_get.call_count == 1
+        assert mock_get.call_count == 2
 
     @responses.activate
-    def test_vanity_getter_returns_none_when_missing(self):
+    def test_vanity_is_none_when_missing(self):
         responses.get(VANITY_URL, status=404, json={"code": 4, "error": "Not found"})
 
         c = connect.Client("https://connect.example", "12345")
@@ -124,34 +137,26 @@ class TestContentItemVanity:
         assert content.vanity is None
 
     @responses.activate
-    def test_vanity_setter(self):
-        mock_put = responses.put(
-            VANITY_URL,
-            json=VANITY,
-            match=[json_params_matcher({"path": "my-dashboard"})],
-        )
+    def test_vanity_raises_errors_other_than_not_found(self):
+        responses.get(VANITY_URL, status=403, json={"code": 22, "error": "Forbidden"})
 
         c = connect.Client("https://connect.example", "12345")
         content = content_item(c)
-        content.vanity = "my-dashboard"
 
-        assert content.vanity == "/my-dashboard/"
-        assert mock_put.call_count == 1
+        with pytest.raises(ClientError):
+            content.vanity  # noqa: B018
 
     @responses.activate
-    def test_vanity_deleter(self):
-        mock_get = responses.get(VANITY_URL, json=VANITY)
+    def test_vanity_destroy_sends_delete_request(self):
+        responses.get(VANITY_URL, json=VANITY)
         mock_delete = responses.delete(VANITY_URL)
 
         c = connect.Client("https://connect.example", "12345")
-        content = content_item(c)
-        del content.vanity
+        vanity = content_item(c).vanity
+        assert vanity is not None
+        vanity.destroy()
 
         assert mock_delete.call_count == 1
-
-        # The cached vanity is dropped, so the next read asks Connect again.
-        assert content.vanity == "/my-dashboard/"
-        assert mock_get.call_count == 2
 
     @responses.activate
     def test_create_vanity(self):
@@ -168,15 +173,21 @@ class TestContentItemVanity:
         assert mock_put.call_count == 1
 
     @responses.activate
-    def test_find_vanity(self):
-        mock_get = responses.get(VANITY_URL, json=VANITY)
-        mock_delete = responses.delete(VANITY_URL)
+    def test_create_vanity_sends_only_the_path_by_default(self):
+        mock_put = responses.put(
+            VANITY_URL,
+            json=VANITY,
+            match=[json_params_matcher({"path": "my-dashboard"})],
+        )
 
         c = connect.Client("https://connect.example", "12345")
-        vanity = content_item(c).find_vanity()
+        content_item(c).create_vanity(path="my-dashboard")
 
-        assert vanity == VANITY
-        assert mock_get.call_count == 1
+        assert mock_put.call_count == 1
 
-        vanity.destroy()
-        assert mock_delete.call_count == 1
+    @pytest.mark.parametrize("removed", ["find_vanity", "reset_vanity"])
+    @responses.activate
+    def test_removed_methods_are_gone(self, removed):
+        c = connect.Client("https://connect.example", "12345")
+
+        assert not hasattr(content_item(c), removed)

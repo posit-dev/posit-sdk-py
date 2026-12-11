@@ -541,10 +541,10 @@ class _DescendantTags(_ReadOnlyTagSequence[Tag]):
 
 class _TagContentItems(_ReadOnlyTagSequence["ContentItem"]):
     def _fetch(self) -> List[ContentItem]:
-        from .content import ContentItem
+        from .content import _to_content_item
 
         response = self._ctx.client.get(self._path)
-        return [ContentItem(self._ctx, **result) for result in response.json()]
+        return [_to_content_item(self._ctx, result) for result in response.json()]
 
 
 def _to_tag_id(tag: str | Tag) -> str:

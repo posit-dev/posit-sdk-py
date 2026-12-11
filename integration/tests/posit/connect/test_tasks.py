@@ -33,7 +33,7 @@ class TestTasks:
 
     @classmethod
     def teardown_class(cls):
-        cls.content.delete()
+        cls.content.destroy()
 
     def test_find_task(self):
         """Test finding a task by its identifier."""
@@ -115,4 +115,4 @@ class TestTasks:
             assert task.is_finished
             assert task.error_code == 0
         finally:
-            content.delete()
+            content.destroy()

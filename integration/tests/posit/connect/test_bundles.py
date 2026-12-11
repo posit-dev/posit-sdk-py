@@ -28,7 +28,7 @@ class TestBundles:
 
     @classmethod
     def teardown_class(cls):
-        cls.content.delete()
+        cls.content.destroy()
 
     def test_create_bundle(self):
         """Test creating a bundle."""

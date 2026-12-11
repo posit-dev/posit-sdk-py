@@ -25,7 +25,7 @@ class TestPackages:
 
     @classmethod
     def teardown_class(cls):
-        cls.content.delete()
+        cls.content.destroy()
 
     def test(self):
         assert list(self.client.packages)

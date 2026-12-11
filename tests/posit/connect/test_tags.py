@@ -3,7 +3,6 @@ import responses
 from responses import matchers
 
 from posit.connect.client import Client
-from posit.connect.content import ContentItem
 
 from .api import load_mock_dict, load_mock_list
 
@@ -327,7 +326,8 @@ class TestTag:
         assert len(tag33_content_items) == 5
 
         for content_item in tag33_content_items:
-            assert isinstance(content_item, ContentItem)
+            assert content_item["guid"]
+            assert content_item.bundles is not None
 
     @responses.activate
     def test_destroy(self):

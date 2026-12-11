@@ -47,8 +47,8 @@ class TestHitsContentGuidFilter:
 
     @classmethod
     def teardown_class(cls):
-        cls.content_a.delete()
-        cls.content_b.delete()
+        cls.content_a.destroy()
+        cls.content_b.destroy()
 
     @classmethod
     def _deploy(cls, name: str) -> ContentItem:

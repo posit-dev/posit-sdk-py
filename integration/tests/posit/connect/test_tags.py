@@ -12,9 +12,9 @@ class TestTags:
     @classmethod
     def teardown_class(cls):
         assert len(cls.client.tags) == 0
-        cls.contentA.delete()
-        cls.contentB.delete()
-        cls.contentC.delete()
+        cls.contentA.destroy()
+        cls.contentB.destroy()
+        cls.contentC.destroy()
         assert len(cls.client.content.find()) == 0
 
     def test_tags(self):

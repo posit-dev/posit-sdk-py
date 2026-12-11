@@ -62,7 +62,7 @@ class TestUsageMetrics:
 
     @classmethod
     def teardown_class(cls):
-        cls.content.delete()
+        cls.content.destroy()
 
     # -- visits ---------------------------------------------------------------
 

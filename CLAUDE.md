@@ -48,7 +48,7 @@ The `@requires(version)` decorator (in `context.py`) gates methods by Connect se
 
 ### Mixins
 
-ContentItem uses mixins for composed behavior: `VanityMixin`, `ContentItemRepositoryMixin`, `ContentItemAssociations`, `ContentItemTags`.
+`ContentItem` is a Protocol implemented by one private class, `_ContentItem`; it has no mixins. Its vanity and repository are properties that return the resource or `None` (see `adr/0003`).
 
 ## Testing
 

@@ -41,7 +41,7 @@ class TestSchedules:
 
     @classmethod
     def teardown_class(cls):
-        cls.content.delete()
+        cls.content.destroy()
         assert cls.client.content.count() == 0
 
     def test_lifecycle(self):
@@ -106,7 +106,7 @@ class TestSchedules:
 
     def test_variant_schedules(self):
         with pytest.warns(FutureWarning, match="experimental"):
-            schedules = self.content._default_variant.schedules
+            schedules = self.content._default_variant.schedules  # pyright: ignore[reportAttributeAccessIssue]
 
         try:
             created = schedules.create(type="weekday")
@@ -154,4 +154,4 @@ class TestSchedules:
             with pytest.raises(ValueError):
                 content.schedule  # noqa: B018
         finally:
-            content.delete()
+            content.destroy()

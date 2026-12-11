@@ -5,12 +5,10 @@ from __future__ import annotations
 from typing_extensions import (
     Optional,
     Protocol,
-    overload,
     runtime_checkable,
 )
 
 from ._utils import update_dict_values
-from .errors import ClientError
 from .resources import Resource, _Destroyable
 
 
@@ -75,60 +73,3 @@ class ContentItemRepository(Resource, Protocol):
         * https://docs.posit.co/connect/api/#patch-/v1/content/-guid-/repository
         """
         ...
-
-
-class ContentItemRepositoryMixin:
-    @property
-    def repository(self: Resource) -> ContentItemRepository | None:
-        try:
-            path = f"v1/content/{self['guid']}/repository"
-            response = self._ctx.client.get(path)
-            result = response.json()
-            return _ContentItemRepository(
-                self._ctx,
-                path,
-                **result,
-            )
-        except ClientError:
-            return None
-
-    @overload
-    def create_repository(
-        self: Resource,
-        /,
-        *,
-        repository: Optional[str] = None,
-        branch: str = "main",
-        directory: str = ".",
-        polling: bool = True,
-    ) -> ContentItemRepository: ...
-
-    @overload
-    def create_repository(self: Resource, /, **attributes) -> ContentItemRepository: ...
-
-    def create_repository(self: Resource, /, **attributes) -> ContentItemRepository:
-        """Create repository.
-
-        Parameters
-        ----------
-        repository : str
-            URL for the respository.
-        branch : str, optional
-            The tracked Git branch. Default is 'main'.
-        directory : str, optional
-            Directory containing the content. Default is '.'.
-        polling : bool, optional
-            Indicates that the Git repository is regularly polled. Default is True.
-
-        Returns
-        -------
-        ContentItemRepository
-
-        Notes
-        -----
-        Connect versions before 2026.12.0 turn polling on after the first successful
-        deployment, even when ``polling=False`` is given here.
-        """
-        path = f"v1/content/{self['guid']}/repository"
-        response = self._ctx.client.put(path, json={"polling": True, **attributes})
-        return _ContentItemRepository(self._ctx, path, **response.json())
