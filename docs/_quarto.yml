@@ -119,6 +119,7 @@ quartodoc:
         - connect.tasks
         - connect.users
         - connect.vanities
+        - connect.variants
     - title: Connect Third-Party Integrations
       contents:
         - connect.external.databricks
