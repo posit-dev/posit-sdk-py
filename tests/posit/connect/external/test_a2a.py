@@ -2095,6 +2095,13 @@ def test_an_empty_quote_never_matches_after_a_hard_cut():
     assert "verifiedResults" not in message["metadata"]["commons"]
 
 
+def test_an_empty_quote_never_matches_an_empty_reply():
+    message = _reply_for("", [_turn(_measure(_fact("")))])
+
+    assert _text_of(message) == ""
+    assert "verifiedResults" not in message["metadata"]["commons"]
+
+
 def test_crlf_paragraph_breaks_are_cut_and_matched_like_line_feed_breaks():
     raw = "\r\n\r\n".join(PARAGRAPHS)
     exchange = [_turn(_measure(_fact(PARAGRAPHS[0]), _fact(PARAGRAPHS[2])))]
