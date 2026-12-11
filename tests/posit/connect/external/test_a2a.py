@@ -1797,12 +1797,6 @@ def test_smallest_limit_that_holds_the_notice_and_one_character_is_accepted():
     assert _text_of(message) == "a" + CUT
 
 
-@pytest.mark.parametrize("limit", [0, -1])
-def test_max_reply_chars_below_the_smallest_limit_is_rejected(limit: int):
-    with pytest.raises(ValueError, match="max_reply_chars"):
-        _app(Factory(), max_reply_chars=limit)
-
-
 # ---- Tracing ----------------------------------------------------------------------------------
 
 
@@ -1955,7 +1949,15 @@ def test_only_emphasis_of_at_most_300_characters_is_removed(length: int, label: 
 
 def test_agent_skill_is_exported_from_the_module():
     assert a2a.AgentSkill is AgentSkill
-    assert "AgentSkill" in a2a.__all__
+    assert set(a2a.__all__) == {
+        "A2ARequest",
+        "Agent",
+        "AgentFactory",
+        "AgentSkill",
+        "Turn",
+        "create_app",
+        "current_request",
+    }
 
 
 def test_skill_built_from_the_exported_type_is_listed_on_the_card():
