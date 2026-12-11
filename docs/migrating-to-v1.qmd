@@ -57,6 +57,21 @@ Connect cannot list tasks, so `client.tasks` is not a sequence: it has `find` on
 
 `Task` and `Tasks` are now types that describe a task and the tasks on a server. They can be used in type hints but cannot be constructed.
 
+## Vanities
+
+| Before | After |
+|---|---|
+| `client.vanities.all()` | `client.vanities`, or `client.vanities.fetch()` |
+| `Vanity(ctx, **fields)` | Not constructible; read one from `client.vanities` or `content.find_vanity()` |
+
+Unchanged: `vanity.destroy()`, and everything on a content item: reading, setting and deleting `content.vanity`, `content.create_vanity(path=..., force=...)`, `content.find_vanity()` and `content.reset_vanity()`.
+
+New: `client.vanities.find(content_guid)`, which finds the vanity of a content item, and `client.vanities.find_by(**conditions)`, for example `client.vanities.find_by(path="/my-dashboard/")`.
+
+Connect creates a vanity through its content item, so `client.vanities` has no `create`. Use `content.create_vanity()` or assign `content.vanity`.
+
+`Vanity` and `Vanities` are now types that describe a vanity and the vanities on a server. They can be used in type hints but cannot be constructed, and `Vanity.AfterDestroyCallback` and `Vanity.VanityAttributes` are removed.
+
 ## OAuth
 
 ### Integrations

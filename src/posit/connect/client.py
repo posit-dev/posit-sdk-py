@@ -20,7 +20,7 @@ from .system import System
 from .tags import Tags
 from .tasks import Tasks, _Tasks
 from .users import User, Users
-from .vanities import Vanities
+from .vanities import Vanities, _Vanities
 
 if TYPE_CHECKING:
     from requests import Response
@@ -429,7 +429,15 @@ class Client(ContextManager):
 
     @property
     def vanities(self) -> Vanities:
-        return Vanities(self._ctx)
+        """
+        The vanities resource interface.
+
+        Returns
+        -------
+        vanities.Vanities
+            The vanities on the server.
+        """
+        return _Vanities(self._ctx, "v1/vanities", uid="content_guid")
 
     @property
     def version(self) -> str | None:
