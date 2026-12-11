@@ -15,13 +15,23 @@ Read first:
 
 ## Rules
 
-- Leave everything uncommitted.
+- Work on a branch named `protocol-migration-{name}`, where `{name}` is the module (for example `protocol-migration-tasks`). Never commit to `protocol-migration` directly, and never merge the pull request.
 - Do not edit `src/posit/connect/resources.py`. If the resource needs something the shared base cannot do, stop and report what is missing and why.
 - Do not edit the `posit-dev/connect` repository. Only list what needs to change there.
 - No aliases for removed names (`get`, `find_one`, `count`, `delete`, attribute access).
 - Keep the HTTP requests the module makes unchanged: same methods, paths, parameters and bodies.
 
 ## Steps
+
+### 0. Branch
+
+Start from an up-to-date `protocol-migration` and create the branch:
+
+```bash
+git switch protocol-migration && git pull && git switch -c protocol-migration-{name}
+```
+
+If the working tree has uncommitted changes, stop and report them instead of switching.
 
 ### 1. Green baseline on the unmigrated code
 
@@ -73,7 +83,21 @@ grep -rnE "<patterns for the renamed calls>" <connect checkout>/docs <connect ch
 
 If no local checkout of `posit-dev/connect` is available, use `gh search code --repo posit-dev/connect`.
 
+### 6. Pull request
+
+1. Commit on `protocol-migration-{name}` using Conventional Commits. The migration commit is `feat!: migrate {name} to the Protocol style`, with a `BREAKING CHANGE:` footer listing the renamed and removed calls.
+2. Push the branch and open a pull request whose base is `protocol-migration`, not `main`:
+
+   ```bash
+   gh pr create --base protocol-migration --head protocol-migration-{name} --title "feat!: migrate {name} to the Protocol style"
+   ```
+
+   The title must be a Conventional Commit; CI checks it. Put the before → after table, the integration results and the cookbook impact list in the body.
+3. Do not merge it. CI runs the integration suite across every supported Connect version on the pull request; report its state.
+
 ## Report
+
+- The pull request URL.
 
 - Baseline and final integration results (version, pass counts).
 - `make test` and `make lint` results.
