@@ -1,13 +1,13 @@
 """Serve a Commons agent over the Agent2Agent (A2A) protocol.
 
-`create_a2a_app` returns a FastAPI application with an agent card and a JSON-RPC endpoint. Each
+`create_app` returns a FastAPI application with an agent card and a JSON-RPC endpoint. Each
 conversation, identified by the visitor and the A2A context, has its own agent. The agent factory
 builds it when the conversation first sends a message.
 
 Routes
 ------
 ``GET /.well-known/agent-card.json``
-    The agent card. Its public URLs come from the request. See `create_a2a_app`.
+    The agent card. Its public URLs come from the request. See `create_app`.
 ``POST /a2a/jsonrpc``
     The JSON-RPC endpoint. The ``SendMessage`` method starts an agent turn.
 
@@ -49,10 +49,10 @@ def search_context(query: str) -> ContentToolResult:
 Tracing
 -------
 The server does not install an OpenTelemetry tracer provider. The application owns that choice,
-and a process can set a provider only once. `create_a2a_app` logs one warning when the process has
+and a process can set a provider only once. `create_app` logs one warning when the process has
 no real provider, or when the ``opentelemetry`` package is not installed. In both cases the app
 still starts, and spans are not exported. To export spans, install ``opentelemetry-sdk`` and an
-exporter, and set a provider before you call `create_a2a_app`. Connect gives content an OTLP
+exporter, and set a provider before you call `create_app`. Connect gives content an OTLP
 endpoint in ``OTEL_EXPORTER_OTLP_ENDPOINT`` when you turn on OpenTelemetry for the content item:
 
 ```python
@@ -108,7 +108,7 @@ from urllib.parse import urlsplit
 
 from typing_extensions import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol
 
-from ._a2a_request import A2ARequest, _request_scope, current_a2a_request, visitor_guid_from_token
+from ._a2a_request import A2ARequest, _request_scope, current_request, visitor_guid_from_token
 
 try:
     from fastapi import FastAPI, Request
@@ -166,8 +166,8 @@ __all__ = [
     "A2ARequest",
     "Agent",
     "AgentFactory",
-    "create_a2a_app",
-    "current_a2a_request",
+    "create_app",
+    "current_request",
 ]
 
 logger = logging.getLogger(__name__)
@@ -287,7 +287,7 @@ conversation, and again after the conversation's agent is evicted or its turn fa
 """
 
 
-def create_a2a_app(
+def create_app(
     agent_factory: AgentFactory,
     *,
     name: str,
@@ -366,7 +366,7 @@ def create_a2a_app(
         Builds the agent for a conversation. A conversation is one visitor and one A2A context. The
         factory runs on the first message of each conversation. The server keeps that agent for
         later messages, so the factory does not see later messages' session tokens. A tool that
-        needs the visitor's credentials calls `current_a2a_request` at call time. The factory must
+        needs the visitor's credentials calls `current_request` at call time. The factory must
         return quickly, because it runs on the event loop. The agent must implement
         ``stream_async`` and ``get_turns``.
     name
@@ -453,7 +453,7 @@ def _warn_when_spans_are_not_exported() -> None:
     ):
         logger.warning(
             "No OpenTelemetry tracer provider is set, so spans are not exported. "
-            "Set a tracer provider before you call create_a2a_app."
+            "Set a tracer provider before you call create_app."
         )
 
 

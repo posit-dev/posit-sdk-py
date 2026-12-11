@@ -241,7 +241,7 @@ class SlowAgent:
 
 
 def _app(factory: Any, **kwargs: Any) -> Any:
-    return a2a.create_a2a_app(
+    return a2a.create_app(
         factory,
         name="Test agent",
         description="Test agent.",
@@ -1255,7 +1255,7 @@ def test_different_contexts_do_not_wait_for_each_other():
 
 
 class TokenRecordingAgent:
-    """Records the session token that ``current_a2a_request`` reports inside its stream."""
+    """Records the session token that ``current_request`` reports inside its stream."""
 
     def __init__(self, seen: list[str | None]) -> None:
         self.seen = seen
@@ -1265,7 +1265,7 @@ class TokenRecordingAgent:
 
     async def stream_async(self, text: str, *, content: str) -> AsyncIterator[str]:
         async def stream() -> AsyncIterator[str]:
-            request = a2a.current_a2a_request()
+            request = a2a.current_request()
             assert request is not None
             self.seen.append(request.user_session_token)
             yield "ok"
@@ -1283,7 +1283,7 @@ def test_tool_inside_a_turn_sees_the_current_message_token():
         _send(client, "two", "ctx", {TOKEN_HEADER: second_token})
 
     assert seen == [first_token, second_token]
-    assert a2a.current_a2a_request() is None
+    assert a2a.current_request() is None
 
 
 def test_factory_request_carries_session_token_and_only_allowlisted_headers():
@@ -1895,7 +1895,7 @@ class SpanWritingAgent:
         return []
 
     async def stream_async(self, text: str, *, content: str) -> AsyncIterator[str]:
-        request = a2a.current_a2a_request()
+        request = a2a.current_request()
         assert request is not None
         with self.tracer.start_as_current_span("commons_turn") as span:
             span.set_attribute("enduser.id", request.visitor_guid or "")

@@ -52,7 +52,7 @@ class A2ARequest:
 _CURRENT: ContextVar[A2ARequest | None] = ContextVar("commons_a2a_request", default=None)
 
 
-def current_a2a_request() -> A2ARequest | None:
+def current_request() -> A2ARequest | None:
     """Return the A2A request whose agent turn is running, or None outside a turn.
 
     A tool that needs the visitor's credentials must call this at call time. The agent is reused
