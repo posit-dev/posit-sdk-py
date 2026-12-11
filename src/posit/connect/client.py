@@ -16,7 +16,7 @@ from .oauth.oauth import OAuth
 from .oauth.types import OAuthIntegrationType, OAuthTokenType
 from .resources import _PaginatedResourceSequence
 from .sessions import Session
-from .system import System
+from .system import System, _System
 from .tags import Tags, _Tags
 from .tasks import Tasks, _Tasks
 from .users import User, Users, _Users
@@ -379,7 +379,7 @@ class Client(ContextManager):
 
     @property
     def system(self) -> System:
-        return System(self._ctx, "v1/system")
+        return _System(self._ctx, "v1/system")
 
     @property
     def tags(self) -> Tags:
