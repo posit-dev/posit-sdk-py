@@ -57,6 +57,27 @@ Connect cannot list tasks, so `client.tasks` is not a sequence: it has `find` on
 
 `Task` and `Tasks` are now types that describe a task and the tasks on a server. They can be used in type hints but cannot be constructed.
 
+## Permissions
+
+| Before | After |
+|---|---|
+| `content.permissions.find()` | `content.permissions`, or `content.permissions.fetch()` |
+| `content.permissions.find(role="owner")` | `content.permissions.fetch(role="owner")` |
+| `content.permissions.find_one(**conditions)` | `content.permissions.find_by(**conditions)` |
+| `content.permissions.find_one()` | `content.permissions[0]`, or `next(iter(content.permissions), None)` |
+| `content.permissions.get(uid)` | `content.permissions.find(uid)` |
+| `content.permissions.count()` | `len(content.permissions)` |
+| `permission.update({"role": "owner"})` | `permission.update(role="owner")` |
+| `permission.role`, `permission.principal_guid` | `permission["role"]`, `permission["principal_guid"]` |
+
+Unchanged: `content.permissions.create(user_or_group, role=...)`, `content.permissions.create(principal_guid=..., principal_type=..., role=...)`, `content.permissions.destroy(...)` with a permission id, a permission, a user or a group, `permission.update(role=...)` and `permission.destroy()`.
+
+New: reading `content.permissions` as a sequence (iteration, indexing and `len`).
+
+Removed: passing a dictionary to `permission.update`; pass fields by name.
+
+`Permission` and `Permissions` are now types that describe a permission and a content item's sequence of permissions. They can be used in type hints but cannot be constructed.
+
 ## Vanities
 
 | Before | After |
