@@ -4,14 +4,14 @@ from typing_extensions import List, Literal
 
 from .context import Context
 from .resources import BaseResource, Resources
-from .schedules import Schedules
+from .schedules import Schedules, _Schedules
 from .tasks import Task, _task_from_response
 
 
 class Variant(BaseResource):
     @property
     def schedules(self) -> Schedules:
-        """Manager for this variant's render schedule.
+        """The render schedule of this variant.
 
         Warnings
         --------
@@ -24,7 +24,12 @@ class Variant(BaseResource):
             FutureWarning,
             stacklevel=2,
         )
-        return Schedules(self._ctx, app_id=self["app_id"], variant_id=self["id"])
+        return _Schedules(
+            self._ctx,
+            f"variants/{self['id']}/schedules",
+            app_id=self["app_id"],
+            variant_id=self["id"],
+        )
 
     def render(self) -> Task:
         path = f"variants/{self['id']}/render"

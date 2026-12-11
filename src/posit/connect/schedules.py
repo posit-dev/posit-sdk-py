@@ -3,12 +3,24 @@
 from __future__ import annotations
 
 import json
+import posixpath
 from datetime import datetime, timezone
 
-from typing_extensions import TYPE_CHECKING, List, Literal, Optional, Sequence, Union, overload
+from typing_extensions import (
+    TYPE_CHECKING,
+    Any,
+    Iterable,
+    List,
+    Literal,
+    Optional,
+    Protocol,
+    Sequence,
+    Union,
+    overload,
+    runtime_checkable,
+)
 
-from .errors import ClientError
-from .resources import BaseResource, Resources
+from .resources import Resource, ResourceSequence, _Destroyable, _ResourceSequence
 
 if TYPE_CHECKING:
     from .context import Context
@@ -160,7 +172,11 @@ def _format_start_time(start_time: Union[datetime, str]) -> str:
     return start_time.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-class Schedule(BaseResource):
+# A schedule is listed under its variant but addressed at the top level.
+_SCHEDULES_PATH = "schedules"
+
+
+class Schedule(Resource, Protocol):
     """A schedule for rendering a variant of a content item.
 
     Warnings
@@ -179,7 +195,7 @@ class Schedule(BaseResource):
         -------
         dict
         """
-        return json.loads(self["schedule"])
+        ...
 
     def destroy(self) -> None:
         """Destroy the schedule.
@@ -188,36 +204,21 @@ class Schedule(BaseResource):
         --------
         This operation is experimental and may change in future releases.
         """
-        self._ctx.client.delete(f"schedules/{self['id']}")
+        ...
 
 
-class Schedules(Resources):
-    """Manager for the render schedule of a single variant.
+@runtime_checkable
+class Schedules(ResourceSequence[Schedule], Protocol):
+    """The render schedule of a single variant.
 
-    A variant has at most one schedule.
+    A variant has at most one schedule, so the sequence holds zero or one
+    schedules.
 
     Warnings
     --------
     The schedule API is experimental and may change in future releases. Accessing
     it via `ContentItem.schedule` or `Variant.schedules` emits a `FutureWarning`.
     """
-
-    def __init__(self, ctx: Context, *, app_id: int, variant_id: int) -> None:
-        super().__init__(ctx)
-        self.app_id = app_id
-        self.variant_id = variant_id
-
-    def find_one(self) -> Schedule | None:
-        """Find the schedule for this variant.
-
-        Returns
-        -------
-        Schedule | None
-            The current schedule, or `None` if the variant is not scheduled.
-        """
-        response = self._ctx.client.get(f"variants/{self.variant_id}/schedules")
-        results = response.json() or []
-        return next((Schedule(self._ctx, **result) for result in results), None)
 
     @overload
     def create(
@@ -375,6 +376,79 @@ class Schedules(Resources):
         content.schedule.create(type="semimonth", first=True)
         ```
         """
+        ...
+
+    def fetch(self) -> Iterable[Schedule]:
+        """Fetch the schedule for this variant.
+
+        Returns
+        -------
+        Iterable[Schedule]
+            The current schedule, or nothing if the variant is not scheduled.
+        """
+        ...
+
+    def find(self, uid: int | str, /) -> Schedule:
+        """Find a schedule by its identifier.
+
+        Connect looks the identifier up across the whole server, so the schedule
+        found may belong to another variant.
+
+        Parameters
+        ----------
+        uid : int | str
+            Identifier of the schedule to retrieve.
+
+        Returns
+        -------
+        Schedule
+        """
+        ...
+
+    def find_by(self, **conditions: Any) -> Schedule | None:
+        """Find the schedule for this variant if it matches the specified conditions.
+
+        Parameters
+        ----------
+        **conditions : Any
+            Field values the schedule must have.
+
+        Returns
+        -------
+        Schedule | None
+            The schedule, or `None` if the variant is not scheduled or its schedule
+            does not match.
+        """
+        ...
+
+
+class _Schedule(_Destroyable, Schedule):
+    @property
+    def rule(self) -> dict:
+        return json.loads(self["schedule"])
+
+
+class _Schedules(_ResourceSequence, Schedules):
+    _resource_class = _Schedule
+
+    def __init__(self, ctx: Context, path: str, *, app_id: int, variant_id: int) -> None:
+        super().__init__(ctx, path, uid="id")
+        self._app_id = app_id
+        self._variant_id = variant_id
+
+    def _to_resource(self, result: dict) -> _Schedule:
+        path = posixpath.join(_SCHEDULES_PATH, str(result[self._uid]))
+        return _Schedule(self._ctx, path, **result)
+
+    def create(
+        self,
+        *,
+        type: ScheduleType,  # noqa: A002
+        start_time: Union[datetime, str, None] = None,
+        timezone: Optional[str] = None,
+        email: Optional[bool] = None,
+        **kwargs,
+    ) -> Schedule:
         schedule = _build_schedule_json(type, **kwargs)
         body: dict = {"type": type, "schedule": schedule}
         if start_time is not None:
@@ -384,7 +458,9 @@ class Schedules(Resources):
         if email is not None:
             body["email"] = email
 
-        existing = self.find_one()
+        # Ask Connect, not the sequence's own snapshot: whether this creates or
+        # updates has to follow the server's current state.
+        existing = next(iter(self.fetch()), None)
         if existing is None:
             body.setdefault("start_time", _format_start_time(datetime.now(tz=_UTC)))
             body.setdefault("timezone", "UTC")
@@ -396,9 +472,9 @@ class Schedules(Resources):
             # on create; do the same. Updates preserve the existing value via the
             # merge below.
             body["activate"] = True
-            body["app_id"] = self.app_id
-            body["variant_id"] = self.variant_id
-            response = self._ctx.client.post("schedules", json=body)
+            body["app_id"] = self._app_id
+            body["variant_id"] = self._variant_id
+            response = self._ctx.client.post(_SCHEDULES_PATH, json=body)
         else:
             # The update endpoint has full-replace semantics: `id`, `app_id`,
             # `variant_id`, `start_time`, and `timezone` are required in the body,
@@ -408,26 +484,17 @@ class Schedules(Resources):
             merged = dict(existing)
             merged.pop("next_run", None)
             merged.update(body)
-            response = self._ctx.client.post(f"schedules/{existing['id']}", json=merged)
-        return Schedule(self._ctx, **response.json())
+            response = self._ctx.client.post(existing._path, json=merged)
+        return self._to_resource(response.json())
 
-    def delete(self) -> None:
-        """Delete the schedule for this variant.
+    def fetch(self) -> Iterable[Schedule]:  # pyright: ignore[reportIncompatibleMethodOverride]
+        response = self._ctx.client.get(self._path)
+        return [self._to_resource(result) for result in response.json() or []]
 
-        Idempotent: does nothing if the variant is not scheduled.
+    def find(self, uid: int | str, /) -> Schedule:  # pyright: ignore[reportIncompatibleMethodOverride]
+        response = self._ctx.client.get(posixpath.join(_SCHEDULES_PATH, str(uid)))
+        return self._to_resource(response.json())
 
-        Warnings
-        --------
-        This operation is experimental and may change in future releases.
-        """
-        existing = self.find_one()
-        if existing is None:
-            return
-        try:
-            self._ctx.client.delete(f"schedules/{existing['id']}")
-        except ClientError as e:
-            # The schedule can disappear between the lookup and the delete (e.g.
-            # removed in the dashboard or by a concurrent pipeline); that still
-            # counts as successfully unscheduled.
-            if e.http_status != 404:
-                raise
+    def find_by(self, **conditions: Any) -> Schedule | None:
+        # The listing takes no filters, so conditions are matched here and not sent.
+        return next((s for s in self.fetch() if s.items() >= conditions.items()), None)

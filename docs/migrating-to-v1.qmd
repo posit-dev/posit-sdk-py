@@ -164,3 +164,21 @@ New: `client.tags.find_by(name=..., parent=...)`.
 `content.tags.remove(tag)` replaces `delete` because it takes the tag off the content item and leaves the tag itself on the server; `tag.destroy()` is what removes a tag.
 
 `Tag`, `Tags` and `ContentItemTags` are now types that describe a tag, the tags on a server and the tags of a content item. They can be used in type hints but cannot be constructed, and `ChildTags`, `DescendantTags` and `TagContentItems` are removed.
+
+## Schedules
+
+| Before | After |
+|---|---|
+| `content.schedule.find_one()` | `next(iter(content.schedule), None)`, or `content.schedule[0]` when a schedule is known to exist |
+| `content.schedule.delete()` | `for schedule in content.schedule: schedule.destroy()` |
+| `schedule.id`, `schedule.type`, `schedule.timezone` | `schedule["id"]`, `schedule["type"]`, `schedule["timezone"]` |
+
+Unchanged: `content.schedule.create(...)`, which still creates the schedule or updates the existing one, `schedule.rule` and `schedule.destroy()`. `variant.schedules` behaves the same as `content.schedule`.
+
+New: `content.schedule` is a sequence holding zero or one schedules, so it can be iterated, indexed and measured. It also has `fetch()`, `find(uid)` and `find_by(**conditions)`. `find` looks a schedule up by its identifier on the whole server, so it can return the schedule of another variant.
+
+`content.schedule` now returns a new sequence on every access, so it warns that the schedule API is experimental on every access and not only the first. A sequence held in a variable is a snapshot: after `create` or `destroy`, read `content.schedule` again to see the change. `create` itself always asks Connect whether a schedule exists, so it never duplicates one.
+
+Removed: `content.schedule.delete()` did nothing when the content was unscheduled and ignored a schedule that had already been removed. The loop above keeps the first behaviour; `schedule.destroy()` raises if the schedule is already gone.
+
+`Schedule` and `Schedules` are now types that describe a schedule and the schedule of a variant. They can be used in type hints but cannot be constructed. `Schedules.app_id` and `Schedules.variant_id` are removed; read `app_id` and `variant_id` from the schedule itself.

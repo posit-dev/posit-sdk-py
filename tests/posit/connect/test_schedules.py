@@ -8,7 +8,6 @@ from responses import matchers
 from posit.connect.client import Client
 from posit.connect.errors import ClientError
 from posit.connect.schedules import (
-    Schedule,
     Schedules,
     _build_schedule_json,
     _format_start_time,
@@ -124,46 +123,115 @@ class TestFormatStartTime:
         assert _format_start_time(start_time) == "2026-01-01T12:00:00Z"
 
 
-class TestSchedulesFindOne:
+VARIANT_SCHEDULES_URL = "https://connect.example.com/__api__/variants/6627/schedules"
+SCHEDULES_URL = "https://connect.example.com/__api__/schedules"
+
+
+@pytest.fixture
+def client():
+    # The context only holds a weak reference, so the client must outlive the test body.
+    return Client("https://connect.example.com", "12345")
+
+
+@pytest.fixture
+def schedules(client: Client) -> Schedules:
+    variant = Variant(client._ctx, id=6627, app_id=50941, key="txvRW8SG", is_default=True)
+    with pytest.warns(FutureWarning, match="experimental"):
+        return variant.schedules
+
+
+class TestSchedulesSequence:
     @responses.activate
-    def test_none_when_unscheduled(self):
-        responses.get(
-            "https://connect.example.com/__api__/variants/6627/schedules",
-            json=[],
-        )
+    def test_empty_when_unscheduled(self, schedules: Schedules):
+        responses.get(VARIANT_SCHEDULES_URL, json=[])
 
-        c = Client("https://connect.example.com", "12345")
-        schedules = Schedules(c._ctx, app_id=50941, variant_id=6627)
-
-        assert schedules.find_one() is None
+        assert len(schedules) == 0
+        assert list(schedules) == []
 
     @responses.activate
-    def test_returns_schedule(self):
-        responses.get(
-            "https://connect.example.com/__api__/variants/6627/schedules",
-            json=load_mock("variants/6627/schedules.json"),
-        )
+    def test_empty_when_server_answers_null(self, schedules: Schedules):
+        responses.get(VARIANT_SCHEDULES_URL, body="null", content_type="application/json")
 
-        c = Client("https://connect.example.com", "12345")
-        schedules = Schedules(c._ctx, app_id=50941, variant_id=6627)
+        assert list(schedules) == []
 
-        schedule = schedules.find_one()
-        assert schedule is not None
+    @responses.activate
+    def test_holds_the_schedule(self, schedules: Schedules):
+        responses.get(VARIANT_SCHEDULES_URL, json=load_mock("variants/6627/schedules.json"))
+
+        assert len(schedules) == 1
+        schedule = schedules[0]
         assert schedule["id"] == 24
         assert schedule["type"] == "day"
         assert schedule["schedule"] == '{"N":1}'
         assert schedule.rule == {"N": 1}
 
+    @responses.activate
+    def test_fetches_once(self, schedules: Schedules):
+        get_schedules = responses.get(
+            VARIANT_SCHEDULES_URL, json=load_mock("variants/6627/schedules.json")
+        )
+
+        len(schedules)
+        list(schedules)
+
+        assert get_schedules.call_count == 1
+
+    @responses.activate
+    def test_fetch(self, schedules: Schedules):
+        get_schedules = responses.get(
+            VARIANT_SCHEDULES_URL, json=load_mock("variants/6627/schedules.json")
+        )
+
+        assert [schedule["id"] for schedule in schedules.fetch()] == [24]
+        assert [schedule["id"] for schedule in schedules.fetch()] == [24]
+        assert get_schedules.call_count == 2
+
+
+class TestSchedulesFind:
+    @responses.activate
+    def test(self, schedules: Schedules):
+        get_schedule = responses.get(f"{SCHEDULES_URL}/24", json=load_mock("schedules/24.json"))
+
+        schedule = schedules.find(24)
+
+        assert schedule["id"] == 24
+        assert schedule.rule == {"N": 2}
+        assert get_schedule.call_count == 1
+
+
+class TestSchedulesFindBy:
+    @responses.activate
+    def test_match(self, schedules: Schedules):
+        responses.get(
+            VARIANT_SCHEDULES_URL,
+            json=load_mock("variants/6627/schedules.json"),
+            match=[matchers.query_param_matcher({})],
+        )
+
+        schedule = schedules.find_by(type="day")
+
+        assert schedule is not None
+        assert schedule["id"] == 24
+
+    @responses.activate
+    def test_no_match(self, schedules: Schedules):
+        responses.get(VARIANT_SCHEDULES_URL, json=load_mock("variants/6627/schedules.json"))
+
+        assert schedules.find_by(type="hour") is None
+
+    @responses.activate
+    def test_unscheduled(self, schedules: Schedules):
+        responses.get(VARIANT_SCHEDULES_URL, json=[])
+
+        assert schedules.find_by(type="day") is None
+
 
 class TestSchedulesCreate:
     @responses.activate
-    def test_create(self):
-        responses.get(
-            "https://connect.example.com/__api__/variants/6627/schedules",
-            json=[],
-        )
+    def test_create(self, schedules: Schedules):
+        responses.get(VARIANT_SCHEDULES_URL, json=[])
         mock_post = responses.post(
-            "https://connect.example.com/__api__/schedules",
+            SCHEDULES_URL,
             json=load_mock("schedules.json"),
             match=[
                 matchers.json_params_matcher(
@@ -181,9 +249,6 @@ class TestSchedulesCreate:
             ],
         )
 
-        c = Client("https://connect.example.com", "12345")
-        schedules = Schedules(c._ctx, app_id=50941, variant_id=6627)
-
         schedule = schedules.create(
             type="dayofweek",
             days=["monday", "wednesday"],
@@ -195,18 +260,9 @@ class TestSchedulesCreate:
         assert mock_post.call_count == 1
 
     @responses.activate
-    def test_create_defaults(self):
-        responses.get(
-            "https://connect.example.com/__api__/variants/6627/schedules",
-            json=[],
-        )
-        mock_post = responses.post(
-            "https://connect.example.com/__api__/schedules",
-            json=load_mock("schedules.json"),
-        )
-
-        c = Client("https://connect.example.com", "12345")
-        schedules = Schedules(c._ctx, app_id=50941, variant_id=6627)
+    def test_create_defaults(self, schedules: Schedules):
+        responses.get(VARIANT_SCHEDULES_URL, json=[])
+        mock_post = responses.post(SCHEDULES_URL, json=load_mock("schedules.json"))
 
         schedules.create(type="day", n=1)
 
@@ -219,13 +275,10 @@ class TestSchedulesCreate:
         assert body["variant_id"] == 6627
 
     @responses.activate
-    def test_update_merges_over_existing(self):
-        responses.get(
-            "https://connect.example.com/__api__/variants/6627/schedules",
-            json=load_mock("variants/6627/schedules.json"),
-        )
+    def test_update_merges_over_existing(self, schedules: Schedules):
+        responses.get(VARIANT_SCHEDULES_URL, json=load_mock("variants/6627/schedules.json"))
         mock_post = responses.post(
-            "https://connect.example.com/__api__/schedules/24",
+            f"{SCHEDULES_URL}/24",
             json=load_mock("schedules/24.json"),
             match=[
                 matchers.json_params_matcher(
@@ -247,120 +300,57 @@ class TestSchedulesCreate:
             ],
         )
 
-        c = Client("https://connect.example.com", "12345")
-        schedules = Schedules(c._ctx, app_id=50941, variant_id=6627)
-
         schedule = schedules.create(type="hour", n=2, email=True)
 
         assert schedule["type"] == "hour"
         assert mock_post.call_count == 1
 
     @responses.activate
-    def test_invalid_params_raise_before_any_request(self):
-        c = Client("https://connect.example.com", "12345")
-        schedules = Schedules(c._ctx, app_id=50941, variant_id=6627)
+    def test_asks_connect_even_after_the_sequence_was_read(self, schedules: Schedules):
+        # The sequence was read while unscheduled; a schedule added since must be
+        # updated, not duplicated.
+        responses.get(VARIANT_SCHEDULES_URL, json=[])
+        responses.get(VARIANT_SCHEDULES_URL, json=load_mock("variants/6627/schedules.json"))
+        mock_update = responses.post(f"{SCHEDULES_URL}/24", json=load_mock("schedules/24.json"))
 
+        assert len(schedules) == 0
+        schedules.create(type="hour", n=2)
+
+        assert mock_update.call_count == 1
+
+    @responses.activate
+    def test_invalid_params_raise_before_any_request(self, schedules: Schedules):
         with pytest.raises(ValueError, match="Invalid parameters"):
             schedules.create(type="hour", n=1, days=[1])  # pyright: ignore[reportCallIssue]
 
 
-class TestSchedulesDelete:
-    @responses.activate
-    def test_delete(self):
-        responses.get(
-            "https://connect.example.com/__api__/variants/6627/schedules",
-            json=load_mock("variants/6627/schedules.json"),
-        )
-        mock_delete = responses.delete(
-            "https://connect.example.com/__api__/schedules/24",
-            body="",
-        )
-
-        c = Client("https://connect.example.com", "12345")
-        schedules = Schedules(c._ctx, app_id=50941, variant_id=6627)
-
-        schedules.delete()
-
-        assert mock_delete.call_count == 1
-
-    @responses.activate
-    def test_delete_without_schedule_is_noop(self):
-        # no DELETE endpoint is registered; an attempted DELETE would error
-        responses.get(
-            "https://connect.example.com/__api__/variants/6627/schedules",
-            json=[],
-        )
-
-        c = Client("https://connect.example.com", "12345")
-        schedules = Schedules(c._ctx, app_id=50941, variant_id=6627)
-
-        schedules.delete()
-
-    @responses.activate
-    def test_delete_tolerates_races(self):
-        # the schedule disappears between the lookup and the DELETE
-        responses.get(
-            "https://connect.example.com/__api__/variants/6627/schedules",
-            json=load_mock("variants/6627/schedules.json"),
-        )
-        mock_delete = responses.delete(
-            "https://connect.example.com/__api__/schedules/24",
-            json={"code": 24, "error": "not found"},
-            status=404,
-        )
-
-        c = Client("https://connect.example.com", "12345")
-        schedules = Schedules(c._ctx, app_id=50941, variant_id=6627)
-
-        schedules.delete()
-
-        assert mock_delete.call_count == 1
-
-    @responses.activate
-    def test_delete_raises_on_other_errors(self):
-        responses.get(
-            "https://connect.example.com/__api__/variants/6627/schedules",
-            json=load_mock("variants/6627/schedules.json"),
-        )
-        responses.delete(
-            "https://connect.example.com/__api__/schedules/24",
-            json={"code": 1, "error": "boom"},
-            status=500,
-        )
-
-        c = Client("https://connect.example.com", "12345")
-        schedules = Schedules(c._ctx, app_id=50941, variant_id=6627)
-
-        with pytest.raises(ClientError):
-            schedules.delete()
-
-
 class TestScheduleDestroy:
     @responses.activate
-    def test(self):
-        mock_delete = responses.delete(
-            "https://connect.example.com/__api__/schedules/24",
-            body="",
-        )
+    def test(self, schedules: Schedules):
+        responses.get(VARIANT_SCHEDULES_URL, json=load_mock("variants/6627/schedules.json"))
+        mock_delete = responses.delete(f"{SCHEDULES_URL}/24", body="")
 
-        c = Client("https://connect.example.com", "12345")
-        schedule = Schedule(c._ctx, id=24, app_id=50941, variant_id=6627)
-
-        schedule.destroy()
+        schedules[0].destroy()
 
         assert mock_delete.call_count == 1
 
+    @responses.activate
+    def test_created_schedule(self, schedules: Schedules):
+        responses.get(VARIANT_SCHEDULES_URL, json=[])
+        responses.post(SCHEDULES_URL, json=load_mock("schedules.json"))
+        mock_delete = responses.delete(f"{SCHEDULES_URL}/24", body="")
 
-class TestVariantSchedules:
-    def test(self):
-        c = Client("https://connect.example.com", "12345")
-        variant = Variant(c._ctx, id=6627, app_id=50941, key="txvRW8SG", is_default=True)
+        schedules.create(type="day", n=1).destroy()
 
-        with pytest.warns(FutureWarning, match="experimental"):
-            schedules = variant.schedules
-        assert isinstance(schedules, Schedules)
-        assert schedules.app_id == 50941
-        assert schedules.variant_id == 6627
+        assert mock_delete.call_count == 1
+
+    @responses.activate
+    def test_raises_on_error(self, schedules: Schedules):
+        responses.get(VARIANT_SCHEDULES_URL, json=load_mock("variants/6627/schedules.json"))
+        responses.delete(f"{SCHEDULES_URL}/24", json={"code": 1, "error": "boom"}, status=500)
+
+        with pytest.raises(ClientError):
+            schedules[0].destroy()
 
 
 class TestContentItemSchedule:
@@ -379,11 +369,15 @@ class TestContentItemSchedule:
         c = Client("https://connect.example.com", "12345")
         content = c.content.get(guid)
 
+        get_schedules = responses.get(
+            VARIANT_SCHEDULES_URL, json=load_mock("variants/6627/schedules.json")
+        )
+
         with pytest.warns(FutureWarning, match="experimental"):
             schedules = content.schedule
         assert isinstance(schedules, Schedules)
-        assert schedules.app_id == 50941
-        assert schedules.variant_id == 6627
+        assert schedules[0]["variant_id"] == 6627
+        assert get_schedules.call_count == 1
 
     @responses.activate
     def test_caches_default_variant(self):
@@ -400,11 +394,17 @@ class TestContentItemSchedule:
         c = Client("https://connect.example.com", "12345")
         content = c.content.get(guid)
 
+        get_schedules = responses.get(
+            VARIANT_SCHEDULES_URL, json=load_mock("variants/6627/schedules.json")
+        )
+
         with pytest.warns(FutureWarning):
-            first = content.schedule
-        second = content.schedule
-        assert first is second
+            len(content.schedule)
+        with pytest.warns(FutureWarning):
+            len(content.schedule)
         assert get_variants.call_count == 1
+        # each access is a new sequence, so it reads the schedule again
+        assert get_schedules.call_count == 2
 
     @responses.activate
     def test_refreshes_unknown_app_mode(self):
