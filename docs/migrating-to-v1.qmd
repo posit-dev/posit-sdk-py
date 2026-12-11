@@ -182,3 +182,24 @@ New: `content.schedule` is a sequence holding zero or one schedules, so it can b
 Removed: `content.schedule.delete()` did nothing when the content was unscheduled and ignored a schedule that had already been removed. The loop above keeps the first behaviour; `schedule.destroy()` raises if the schedule is already gone.
 
 `Schedule` and `Schedules` are now types that describe a schedule and the schedule of a variant. They can be used in type hints but cannot be constructed. `Schedules.app_id` and `Schedules.variant_id` are removed; read `app_id` and `variant_id` from the schedule itself.
+
+## Usage metrics
+
+| Before | After |
+|---|---|
+| `client.metrics.usage.find()` | `client.metrics.usage`, or `client.metrics.usage.fetch()` |
+| `client.metrics.usage.find(content_guid=guid, start=start, end=end)` | `client.metrics.usage.fetch(content_guid=guid, start=start, end=end)` |
+| `client.metrics.usage.find_one()` | `client.metrics.usage[0]`, or `next(iter(client.metrics.usage), None)` |
+| `client.metrics.usage.find_one(content_guid=guid, start=start)` | `next(iter(client.metrics.usage.fetch(content_guid=guid, start=start)), None)` |
+| `Visits(ctx).find(...)`, `Visits(ctx).find_one(...)` | `client.metrics.visits.fetch(...)`, `next(iter(client.metrics.visits.fetch(...)), None)` |
+| `ShinyUsage(ctx).find(...)`, `ShinyUsage(ctx).find_one(...)` | `client.metrics.shiny_usage.fetch(...)`, `next(iter(client.metrics.shiny_usage.fetch(...)), None)` |
+| `event.content_guid`, `event.started`, `event.path` | `event["content_guid"]`, `event["started"]`, `event["path"]` |
+| `UsageEvent.from_event(event)`, `from_visit_event`, `from_shiny_usage_event` | Removed; read `client.metrics.usage` |
+
+Unchanged: the conditions `content_guid`, `min_data_version`, `start` and `end`, and the fields of each event. `client.metrics.usage` still reads visits first and then Shiny sessions, and gives both the same fields.
+
+New: `client.metrics.visits` and `client.metrics.shiny_usage`, which replace constructing `Visits` and `ShinyUsage` from a context. All three sequences have `find_by(**conditions)`, which matches on an event's fields, for example `client.metrics.visits.find_by(path="/logs")`. To take the first event inside a time window, use `fetch` as shown above: `start`, `end` and `min_data_version` are conditions for `fetch`, not fields of an event.
+
+`fetch` returns an iterable that asks Connect for a page of events when iteration reaches it, where `find` read every page and returned a list. Wrap it in `list(...)` to index it or take its length. `client.metrics.usage` asks for Shiny sessions only once every visit has been read.
+
+`Usage`, `UsageEvent`, `Visits`, `VisitEvent`, `ShinyUsage` and `ShinyUsageEvent` are now types that describe the sequences and their events. They can be used in type hints but cannot be constructed.

@@ -351,8 +351,8 @@ class Client(ContextManager):
         >>> from posit import connect
         >>> client = connect.Client()
         >>> content_guid = "2243770d-ace0-4782-87f9-fe2aeca14fc8"
-        >>> events = client.metrics.usage.find(content_guid=content_guid)
-        >>> len(events)
+        >>> events = client.metrics.usage.fetch(content_guid=content_guid)
+        >>> len(list(events))
         24
         """
         return Metrics(self._ctx)
