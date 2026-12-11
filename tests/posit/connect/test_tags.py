@@ -249,6 +249,20 @@ class TestTag:
             assert tag_child["id"]
 
     @responses.activate
+    def test_tree_sequences_are_read_only(self):
+        responses.get(
+            "https://connect.example/__api__/v1/tags/3",
+            json=load_mock_dict("v1/tags/3.json"),
+        )
+
+        client = Client(api_key="12345", url="https://connect.example")
+        tag = client.tags.find("3")
+
+        for sequence in (tag.children, tag.descendants, tag.content):
+            for name in ("create", "fetch", "find", "find_by"):
+                assert not hasattr(sequence, name)
+
+    @responses.activate
     def test_descendants(self):
         # behavior
         mock_get_3_tag = responses.get(

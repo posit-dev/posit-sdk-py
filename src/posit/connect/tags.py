@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import posixpath
+from abc import abstractmethod
 
 from typing_extensions import (
     TYPE_CHECKING,
     Any,
     Iterable,
+    Iterator,
     List,
     Protocol,
+    Sequence,
+    TypeVar,
     overload,
     runtime_checkable,
 )
@@ -19,6 +23,8 @@ from .resources import Resource, ResourceSequence, _Destroyable, _ResourceSequen
 if TYPE_CHECKING:
     from .content import ContentItem
     from .context import Context
+
+T = TypeVar("T", bound=Resource)
 
 
 class Tag(Resource, Protocol):
@@ -140,7 +146,6 @@ class Tag(Resource, Protocol):
         """
         ...
 
-    # Allow for every combination of `name` and (`parent` or `parent_id`)
     @overload
     def update(self, /, *, name: str = ..., parent: Tag | None = ...) -> None: ...
     @overload
@@ -223,7 +228,6 @@ class Tags(ResourceSequence[Tag], Protocol):
         """
         ...
 
-    # Allow for every combination of `name` and (`parent` or `parent_id`)
     @overload
     def fetch(self, /, *, name: str = ..., parent: Tag = ...) -> Iterable[Tag]: ...
     @overload
@@ -261,7 +265,7 @@ class Tags(ResourceSequence[Tag], Protocol):
         all_tags = client.tags.fetch()
 
         # All tags with the name
-        named_tags = client.tags.fetch(name="tag_name")
+        named_tags = list(client.tags.fetch(name="tag_name"))
 
         # All tags with the name and parent
         subtags = client.tags.fetch(name="sub_name", parent=named_tags[0])
@@ -293,7 +297,6 @@ class Tags(ResourceSequence[Tag], Protocol):
         """
         ...
 
-    # Allow for every combination of `name` and (`parent` or `parent_id`)
     @overload
     def find_by(self, /, *, name: str = ..., parent: Tag = ...) -> Tag | None: ...
     @overload
@@ -397,16 +400,11 @@ class ContentItemTags(ResourceSequence[Tag], Protocol):
         ...
 
 
-def _update_parent_kwargs(kwargs: dict) -> dict:
-    """
-    Sets the `parent_id` key in the kwargs if `parent` is provided.
-
-    Asserts that the `parent=` and `parent_id=` keys are not both provided.
-    """
+def _resolve_parent(kwargs: dict) -> dict:
+    """Replace `parent=` (a tag) with `parent_id=`, rejecting both together."""
     parent = kwargs.get("parent", None)
     parent_id = kwargs.get("parent_id", None)
     if parent is None:
-        # No parent to upgrade, return the kwargs as is
         return kwargs
     if parent and parent_id:
         raise ValueError("Cannot provide both `parent=` and `parent_id=`")
@@ -415,12 +413,10 @@ def _update_parent_kwargs(kwargs: dict) -> dict:
             "`parent=` must be a Tag instance. If using a string, please use `parent_id=`"
         )
 
-    # Remove `parent` from a copy of `kwargs` and replace it with `parent_id`
-    ret_kwargs = {**kwargs}
-    del ret_kwargs["parent"]
-    ret_kwargs["parent_id"] = parent["id"]
-
-    return ret_kwargs
+    resolved = {**kwargs}
+    del resolved["parent"]
+    resolved["parent_id"] = parent["id"]
+    return resolved
 
 
 class _Tag(_Destroyable, Tag):
@@ -448,7 +444,7 @@ class _Tag(_Destroyable, Tag):
         return _TagContentItems(self._ctx, posixpath.join(self._path, "content"))
 
     def update(self, **attributes: Any) -> None:  # pyright: ignore[reportIncompatibleMethodOverride]
-        response = self._ctx.client.patch(self._path, json=_update_parent_kwargs(attributes))
+        response = self._ctx.client.patch(self._path, json=_resolve_parent(attributes))
         super().update(**response.json())
 
 
@@ -456,10 +452,10 @@ class _Tags(_ResourceSequence, Tags):
     _resource_class = _Tag
 
     def create(self, **attributes: Any) -> Tag:
-        return super().create(**_update_parent_kwargs(attributes))
+        return super().create(**_resolve_parent(attributes))
 
     def fetch(self, **conditions: Any) -> Iterable[Tag]:
-        return super().fetch(**_update_parent_kwargs(conditions))
+        return super().fetch(**_resolve_parent(conditions))
 
     def find(self, uid: str, /) -> Tag:  # pyright: ignore[reportIncompatibleMethodOverride]
         # An empty identifier would resolve to the path of the sequence itself.
@@ -470,31 +466,64 @@ class _Tags(_ResourceSequence, Tags):
         return super().find(uid)
 
     def find_by(self, **conditions: Any) -> Tag | None:
-        return super().find_by(**_update_parent_kwargs(conditions))
+        return super().find_by(**_resolve_parent(conditions))
 
 
-class _ChildTags(_ResourceSequence):
-    _resource_class = _Tag
+class _ReadOnlyTagSequence(Sequence[T], ResourceSequence[T]):
+    """A sequence that is only read.
 
+    The shared sequence base always carries `create`, `find` and `find_by`, which on these
+    sequences would send requests Connect does not have, or create a tag in the wrong place.
+    """
+
+    def __init__(self, ctx: Context, path: str) -> None:
+        self._ctx = ctx
+        self._path = path
+        self._fetched: List[T] | None = None
+
+    @abstractmethod
+    def _fetch(self) -> List[T]: ...
+
+    def _resources(self) -> List[T]:
+        if self._fetched is None:
+            self._fetched = self._fetch()
+        return self._fetched
+
+    def __getitem__(self, index):
+        return self._resources()[index]
+
+    def __len__(self) -> int:
+        return len(self._resources())
+
+    def __iter__(self) -> Iterator[T]:
+        return iter(self._resources())
+
+    def __str__(self) -> str:
+        return str(self._resources())
+
+    def __repr__(self) -> str:
+        return repr(self._resources())
+
+
+class _ChildTags(_ReadOnlyTagSequence[Tag]):
     def __init__(self, ctx: Context, path: str, *, parent_id: str) -> None:
-        super().__init__(ctx, path, uid="id")
+        super().__init__(ctx, path)
         self._parent_id = parent_id
 
-    def fetch(self) -> Iterable[Tag]:  # pyright: ignore[reportIncompatibleMethodOverride]
-        return super().fetch(parent_id=self._parent_id)
+    def _fetch(self) -> List[Tag]:
+        return list(_Tags(self._ctx, self._path, uid="id").fetch(parent_id=self._parent_id))
 
 
-class _DescendantTags(_ResourceSequence):
-    _resource_class = _Tag
-
+class _DescendantTags(_ReadOnlyTagSequence[Tag]):
     def __init__(self, ctx: Context, path: str, *, ancestor_id: str) -> None:
-        super().__init__(ctx, path, uid="id")
+        super().__init__(ctx, path)
         self._ancestor_id = ancestor_id
 
-    def fetch(self) -> Iterable[Tag]:  # pyright: ignore[reportIncompatibleMethodOverride]
+    def _fetch(self) -> List[Tag]:
         # Asking Connect for the children of each tag in turn would cost a request per
         # descendant. Connect returns every tag in one request, so walk the tree locally.
-        remaining: List[Tag] = [tag for tag in super().fetch() if tag.get("parent_id")]
+        all_tags = _Tags(self._ctx, self._path, uid="id").fetch()
+        remaining: List[Tag] = [tag for tag in all_tags if tag.get("parent_id")]
         descendants: List[Tag] = []
         ancestor_ids = {self._ancestor_id}
         found = True
@@ -510,8 +539,8 @@ class _DescendantTags(_ResourceSequence):
         return descendants
 
 
-class _TagContentItems(_ResourceSequence):
-    def fetch(self) -> Iterable[ContentItem]:  # pyright: ignore[reportIncompatibleMethodOverride]
+class _TagContentItems(_ReadOnlyTagSequence["ContentItem"]):
+    def _fetch(self) -> List[ContentItem]:
         from .content import ContentItem
 
         response = self._ctx.client.get(self._path)
@@ -534,14 +563,21 @@ def _to_tag_id(tag: str | Tag) -> str:
     return tag_id
 
 
-class _ContentItemTags(_ResourceSequence, ContentItemTags):
+class _ContentItemTags(_ReadOnlyTagSequence[Tag], ContentItemTags):
     def __init__(self, ctx: Context, path: str, *, tags_path: str) -> None:
-        super().__init__(ctx, path, uid="id")
+        super().__init__(ctx, path)
         self._tags_path = tags_path
 
-    def _to_resource(self, result: dict) -> Tag:
+    def fetch(self) -> Iterable[Tag]:
+        return self._fetch()
+
+    def _fetch(self) -> List[Tag]:
+        response = self._ctx.client.get(self._path)
         # A tag is addressed under the server's tags, not under the content item.
-        return _Tag(self._ctx, posixpath.join(self._tags_path, str(result["id"])), **result)
+        return [
+            _Tag(self._ctx, posixpath.join(self._tags_path, str(result["id"])), **result)
+            for result in response.json()
+        ]
 
     def add(self, tag: str | Tag) -> None:
         self._ctx.client.post(self._path, json={"tag_id": _to_tag_id(tag)})
