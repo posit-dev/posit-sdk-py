@@ -9,6 +9,16 @@ from posit import connect
 from . import CONNECT_VERSION
 
 
+def _current(schedules):
+    # A sequence is a snapshot once read, so read a fresh one each time.
+    return next(iter(schedules.fetch()), None)
+
+
+def _unschedule(schedules):
+    for schedule in schedules.fetch():
+        schedule.destroy()
+
+
 @pytest.mark.skipif(
     CONNECT_VERSION <= version.parse("2023.01.1"),
     reason="Quarto not available",
@@ -31,13 +41,13 @@ class TestSchedules:
 
     @classmethod
     def teardown_class(cls):
-        cls.content.delete()
-        assert cls.client.content.count() == 0
+        cls.content.destroy()
+        assert len(cls.client.content) == 0
 
     def test_lifecycle(self):
         schedules = self.content.schedule
 
-        assert schedules.find_one() is None
+        assert _current(schedules) is None
 
         created = schedules.create(
             type="dayofweek",
@@ -49,7 +59,7 @@ class TestSchedules:
         assert created["activate"] is True
         assert created["timezone"] == "America/New_York"
 
-        found = schedules.find_one()
+        found = _current(schedules)
         assert found is not None
         assert found["id"] == created["id"]
         assert found.rule == {"Days": [1, 3]}
@@ -63,12 +73,50 @@ class TestSchedules:
         assert updated["timezone"] == "America/New_York"
         assert updated["start_time"] == "2026-01-01T09:00:00Z"
 
-        schedules.delete()
-        assert schedules.find_one() is None
+        _unschedule(schedules)
+        assert _current(schedules) is None
 
         # idempotent
-        schedules.delete()
-        assert schedules.find_one() is None
+        _unschedule(schedules)
+        assert _current(schedules) is None
+
+    def test_sequence(self):
+        assert len(self.content.schedule) == 0
+
+        created = self.content.schedule.create(type="day", n=1)
+        try:
+            schedules = self.content.schedule
+            assert len(schedules) == 1
+            assert schedules[0]["id"] == created["id"]
+            assert schedules.find(created["id"])["id"] == created["id"]
+            found = schedules.find_by(type="day")
+            assert found is not None
+            assert found["id"] == created["id"]
+            assert schedules.find_by(type="hour") is None
+        finally:
+            _unschedule(self.content.schedule)
+
+    def test_schedule_destroy(self):
+        schedules = self.content.schedule
+
+        created = schedules.create(type="day", n=1)
+        created.destroy()
+
+        assert _current(schedules) is None
+
+    def test_variant_schedules(self):
+        with pytest.warns(FutureWarning, match="experimental"):
+            schedules = self.content._default_variant.schedules  # pyright: ignore[reportAttributeAccessIssue]
+
+        try:
+            created = schedules.create(type="weekday")
+            found = _current(self.content.schedule)
+            assert found is not None
+            assert found["id"] == created["id"]
+        finally:
+            _unschedule(schedules)
+
+        assert _current(schedules) is None
 
     def test_every_schedule_type(self):
         schedules = self.content.schedule
@@ -92,12 +140,11 @@ class TestSchedules:
             for kwargs, expected_rule in cases:
                 result = schedules.create(**kwargs)
                 assert result.rule == expected_rule, kwargs
-                found = schedules.find_one()
+                found = _current(schedules)
                 assert found is not None
                 assert found.rule == expected_rule, kwargs
         finally:
-            if schedules.find_one() is not None:
-                schedules.delete()
+            _unschedule(schedules)
 
     def test_undeployed_content_not_schedulable(self):
         # nothing is deployed, so app_mode remains "unknown" even after the
@@ -107,4 +154,4 @@ class TestSchedules:
             with pytest.raises(ValueError):
                 content.schedule  # noqa: B018
         finally:
-            content.delete()
+            content.destroy()

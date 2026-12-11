@@ -1,174 +1,101 @@
+"""Shiny usage resources."""
+
 from __future__ import annotations
 
-from typing_extensions import List, overload
+from typing_extensions import Iterable, Protocol, runtime_checkable
 
-from ..cursors import CursorPaginator
-from ..resources import BaseResource, Resources
+from ..resources import Resource, ResourceSequence, _CursorPaginatedResourceSequence
 from .rename_params import rename_params
 
 
-class ShinyUsageEvent(BaseResource):
-    @property
-    def content_guid(self) -> str:
-        """The associated unique content identifier.
+class ShinyUsageEvent(Resource, Protocol):
+    """A session of a Shiny application.
 
-        Returns
-        -------
-        str
-        """
-        return self["content_guid"]
-
-    @property
-    def user_guid(self) -> str:
-        """The associated unique user identifier.
-
-        Returns
-        -------
-        str
-        """
-        return self["user_guid"]
-
-    @property
-    def started(self) -> str:
-        """The started timestamp.
-
-        Returns
-        -------
-        str
-        """
-        return self["started"]
-
-    @property
-    def ended(self) -> str:
-        """The ended timestamp.
-
-        Returns
-        -------
-        str
-        """
-        return self["ended"]
-
-    @property
-    def data_version(self) -> int:
-        """The data version.
-
-        Returns
-        -------
-        int
-        """
-        return self["data_version"]
+    Fields
+    ------
+    content_guid : str
+        The unique identifier of the application that was used.
+    user_guid : str | None
+        The unique identifier of the user of the session, or `None` for an anonymous session.
+    started : str
+        The timestamp at which the session started, in RFC 3339 format.
+    ended : str
+        The timestamp at which the session ended, in RFC 3339 format.
+    data_version : int
+        The version of the data.
+    """
 
 
-class ShinyUsage(Resources):
-    @overload
-    def find(
+@runtime_checkable
+class ShinyUsage(ResourceSequence[ShinyUsageEvent], Protocol):
+    """The sessions of Shiny applications recorded by Connect."""
+
+    def fetch(
         self,
         *,
         content_guid: str = ...,
         min_data_version: int = ...,
         start: str = ...,
         end: str = ...,
-    ) -> List[ShinyUsageEvent]:
-        """Find usage.
+    ) -> Iterable[ShinyUsageEvent]:
+        """Fetch the Shiny sessions matching the specified conditions.
+
+        Connect returns sessions in pages. A page is requested when iteration reaches it.
 
         Parameters
         ----------
-        content_guid : str, optional
-            Filter by an associated unique content identifer, by default ...
-        min_data_version : int, optional
-            Filter by a minimum data version, by default ...
-        start : str, optional
-            Filter by the start time, by default ...
-        end : str, optional
-            Filter by the end time, by default ...
+        content_guid : str, not required
+            Only sessions of the application with this unique identifier.
+        min_data_version : int, not required
+            Only sessions recorded with at least this data version.
+        start : str, not required
+            Only sessions that ended at or after this timestamp, in RFC 3339 format.
+            Example: "2025-05-01T00:00:00Z"
+        end : str, not required
+            Only sessions that started at or before this timestamp, in RFC 3339 format.
+            Example: "2025-05-02T00:00:00Z"
 
         Returns
         -------
-        List[ShinyUsageEvent]
+        Iterable[ShinyUsageEvent]
+            The Shiny sessions matching the specified conditions.
         """
+        ...
 
-    @overload
-    def find(self, **kwargs) -> List[ShinyUsageEvent]:
-        """Find usage.
-
-        Returns
-        -------
-        List[ShinyUsageEvent]
-        """
-
-    def find(self, **kwargs) -> List[ShinyUsageEvent]:
-        """Find usage.
-
-        Returns
-        -------
-        List[ShinyUsageEvent]
-        """
-        params = rename_params(kwargs)
-
-        path = "/v1/instrumentation/shiny/usage"
-        paginator = CursorPaginator(self._ctx, path, params=params)
-        results = paginator.fetch_results()
-        return [
-            ShinyUsageEvent(
-                self._ctx,
-                **result,
-            )
-            for result in results
-        ]
-
-    @overload
-    def find_one(
+    def find_by(
         self,
         *,
         content_guid: str = ...,
-        min_data_version: int = ...,
-        start: str = ...,
-        end: str = ...,
+        user_guid: str | None = ...,
+        started: str = ...,
+        ended: str = ...,
+        data_version: int = ...,
     ) -> ShinyUsageEvent | None:
-        """Find a usage event.
+        """Find the first Shiny session whose fields match the specified conditions.
+
+        There is no implied ordering, so if order matters, you should specify it yourself.
 
         Parameters
         ----------
-        content_guid : str, optional
-            Filter by an associated unique content identifer, by default ...
-        min_data_version : int, optional
-            Filter by a minimum data version, by default ...
-        start : str, optional
-            Filter by the start time, by default ...
-        end : str, optional
-            Filter by the end time, by default ...
+        content_guid : str, not required
+            The unique identifier of the application that was used.
+        user_guid : str | None, not required
+            The unique identifier of the user of the session.
+        started : str, not required
+            The timestamp at which the session started, in RFC 3339 format.
+        ended : str, not required
+            The timestamp at which the session ended, in RFC 3339 format.
+        data_version : int, not required
+            The version of the data.
 
         Returns
         -------
         ShinyUsageEvent | None
+            The first Shiny session matching the specified conditions, or `None` if there is none.
         """
+        ...
 
-    @overload
-    def find_one(self, **kwargs) -> ShinyUsageEvent | None:
-        """Find a usage event.
 
-        Returns
-        -------
-        ShinyUsageEvent | None
-        """
-
-    def find_one(self, **kwargs) -> ShinyUsageEvent | None:
-        """Find a usage event.
-
-        Returns
-        -------
-        ShinyUsageEvent | None
-        """
-        params = rename_params(kwargs)
-        path = "/v1/instrumentation/shiny/usage"
-        paginator = CursorPaginator(self._ctx, path, params=params)
-        pages = paginator.fetch_pages()
-        results = (result for page in pages for result in page.results)
-        visits = (
-            ShinyUsageEvent(
-                self._ctx,
-                **result,
-            )
-            for result in results
-        )
-        return next(visits, None)
+class _ShinyUsage(_CursorPaginatedResourceSequence, ShinyUsage):
+    def fetch(self, **conditions):
+        return super().fetch(**rename_params(conditions))

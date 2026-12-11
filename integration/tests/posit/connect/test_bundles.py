@@ -1,3 +1,5 @@
+import io
+import tempfile
 import time
 from pathlib import Path
 
@@ -26,7 +28,7 @@ class TestBundles:
 
     @classmethod
     def teardown_class(cls):
-        cls.content.delete()
+        cls.content.destroy()
 
     def test_create_bundle(self):
         """Test creating a bundle."""
@@ -34,32 +36,30 @@ class TestBundles:
         assert bundle["id"]
         assert bundle["content_guid"] == self.content["guid"]
 
-    def test_find_bundles(self):
-        """Test finding all bundles."""
-        # Create a bundle first
-        self.content.bundles.create(str(self.bundle_path))
+    def test_fetch_bundles(self):
+        """Test fetching all bundles."""
+        created_bundle = self.content.bundles.create(str(self.bundle_path))
 
-        # Find all bundles
-        bundles = self.content.bundles.find()
+        bundles = self.content.bundles
         assert len(bundles) >= 1
+        assert created_bundle["id"] in [bundle["id"] for bundle in bundles]
+        assert created_bundle["id"] in [bundle["id"] for bundle in bundles.fetch()]
 
-    def test_find_one_bundle(self):
-        """Test finding a single bundle."""
-        # Create a bundle first
-        self.content.bundles.create(str(self.bundle_path))
+    def test_find_bundle_by(self):
+        """Test finding the first bundle matching conditions."""
+        created_bundle = self.content.bundles.create(str(self.bundle_path))
 
-        # Find one bundle
-        bundle = self.content.bundles.find_one()
+        bundle = self.content.bundles.find_by(id=created_bundle["id"])
         assert bundle is not None
         assert bundle["content_guid"] == self.content["guid"]
+        assert self.content.bundles.find_by(id="not-a-bundle") is None
 
-    def test_get_bundle(self):
-        """Test getting a specific bundle."""
+    def test_find_bundle(self):
+        """Test finding a specific bundle."""
         # Create a bundle first
         created_bundle = self.content.bundles.create(str(self.bundle_path))
 
-        # Get the bundle by ID
-        bundle = self.content.bundles.get(created_bundle["id"])
+        bundle = self.content.bundles.find(created_bundle["id"])
         assert bundle["id"] == created_bundle["id"]
 
     @pytest.mark.skipif(
@@ -97,3 +97,34 @@ class TestBundles:
         assert active_bundle is not None
         assert active_bundle["id"] == bundle["id"]
         assert active_bundle["id"] != bundle2["id"]
+
+    def test_download_bundle(self):
+        """Test downloading a bundle to memory and to a file."""
+        bundle = self.content.bundles.create(str(self.bundle_path))
+        expected = self.bundle_path.read_bytes()
+
+        buffer = io.BytesIO()
+        bundle.download(buffer)
+        assert buffer.getvalue() == expected
+
+        with tempfile.TemporaryDirectory() as directory:
+            output = str(Path(directory) / "bundle.tar.gz")
+            bundle.download(output)
+            assert Path(output).read_bytes() == expected
+
+    def test_bundle_metadata(self):
+        """Test that bundle metadata is readable as a mapping."""
+        bundle = self.content.bundles.create(str(self.bundle_path))
+        assert "metadata" in bundle
+        assert dict(bundle["metadata"]) == bundle["metadata"]
+
+    def test_destroy_bundle(self):
+        """Test destroying a bundle."""
+        bundle = self.content.bundles.create(str(self.bundle_path))
+        before = [b["id"] for b in self.content.bundles]
+        assert bundle["id"] in before
+
+        bundle.destroy()
+
+        after = [b["id"] for b in self.content.bundles]
+        assert bundle["id"] not in after

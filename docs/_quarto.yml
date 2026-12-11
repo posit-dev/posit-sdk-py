@@ -19,6 +19,8 @@ website:
         file: quickstart.qmd
       - text: API
         file: reference/index.qmd
+      - text: Migrating to 1.0
+        file: migrating-to-v1.qmd
     right:
       - icon: "list"
         aria-label: 'Drop-down menu for additional Posit resources'
@@ -103,20 +105,26 @@ quartodoc:
         - connect.groups
         - connect.jobs
         - connect.metrics
+        - connect.metrics.hits
+        - connect.metrics.shiny_usage
         - connect.metrics.usage
+        - connect.metrics.visits
         - connect.oauth
         - connect.oauth.associations
         - connect.oauth.integrations
         - connect.oauth.sessions
+        - connect.oauth.types
         - connect.packages
         - connect.permissions
         - connect.repository
+        - connect.resources
         - connect.schedules
         - connect.system
         - connect.tags
         - connect.tasks
         - connect.users
         - connect.vanities
+        - connect.variants
     - title: Connect Third-Party Integrations
       contents:
         - connect.external.databricks

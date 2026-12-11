@@ -13,8 +13,8 @@ class TestEnvVars:
 
     @classmethod
     def teardown_class(cls):
-        cls.content.delete()
-        assert cls.client.content.count() == 0
+        cls.content.destroy()
+        assert len(cls.client.content) == 0
 
     def test_clear(self):
         self.content.environment_variables.create("KEY", "value")

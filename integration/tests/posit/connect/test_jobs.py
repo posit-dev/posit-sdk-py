@@ -20,8 +20,8 @@ class TestJobs:
 
     @classmethod
     def teardown_class(cls):
-        cls.content.delete()
-        assert cls.client.content.count() == 0
+        cls.content.destroy()
+        assert len(cls.client.content) == 0
 
     def test(self):
         content = self.content

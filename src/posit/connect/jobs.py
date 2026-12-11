@@ -9,7 +9,7 @@ from typing_extensions import (
     runtime_checkable,
 )
 
-from .resources import Resource, ResourceSequence
+from .resources import Resource, ResourceSequence, _Destroyable, _ResourceSequence
 
 JobTag = Literal[
     "unknown",
@@ -167,3 +167,11 @@ class Jobs(ResourceSequence[Job], Protocol):
         This action requires administrator, owner, or collaborator privileges.
         """
         ...
+
+
+class _Job(_Destroyable, Job):
+    pass
+
+
+class _Jobs(_ResourceSequence, Jobs):
+    _resource_class = _Job

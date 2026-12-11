@@ -1,218 +1,221 @@
-import random
-import uuid
-
 import pytest
 import responses
 from responses import matchers
 
-from posit import connect
-from posit.connect.client import Client
-from posit.connect.context import Context
-from posit.connect.groups import Group
-from posit.connect.permissions import Permission, Permissions
-from posit.connect.users import User
+from posit.connect import Client
 
 from .api import load_mock, load_mock_dict, load_mock_list
+
+CONTENT_GUID = "f2f37341-e21d-3d80-c698-a935ad614066"
+USER_GUID = "20a79ce3-6e87-4522-9faf-be24228800a4"
+GROUP_GUID = "6f300623-1e0c-48e6-a473-ddf630c0c0c3"
+USER_PERMISSION_ID = "94"
+GROUP_PERMISSION_ID = "59"
+
+CONTENT_URL = f"https://connect.example/__api__/v1/content/{CONTENT_GUID}"
+PERMISSIONS_URL = f"{CONTENT_URL}/permissions"
+
+
+def content_permissions(client: Client):
+    responses.get(CONTENT_URL, json=load_mock(f"v1/content/{CONTENT_GUID}.json"))
+    return client.content.find(CONTENT_GUID).permissions
+
+
+def mock_permissions_fetch():
+    return responses.get(
+        PERMISSIONS_URL,
+        json=load_mock(f"v1/content/{CONTENT_GUID}/permissions.json"),
+        # conditions are matched locally, never sent to Connect
+        match=[matchers.query_param_matcher({})],
+    )
+
+
+def mock_permission_get(uid: str = USER_PERMISSION_ID):
+    return responses.get(
+        f"{PERMISSIONS_URL}/{uid}",
+        json=load_mock(f"v1/content/{CONTENT_GUID}/permissions/{uid}.json"),
+    )
+
+
+def found_user(client: Client):
+    responses.get(
+        f"https://connect.example/__api__/v1/users/{USER_GUID}",
+        json=load_mock(f"v1/users/{USER_GUID}.json"),
+    )
+    return client.users.find(USER_GUID)
+
+
+def found_group(client: Client):
+    responses.get(
+        f"https://connect.example/__api__/v1/groups/{GROUP_GUID}",
+        json=load_mock(f"v1/groups/{GROUP_GUID}.json"),
+    )
+    return client.groups.find(GROUP_GUID)
 
 
 class TestPermissionDestroy:
     @responses.activate
     def test(self):
-        # data
-        uid = "94"
-        content_guid = "f2f37341-e21d-3d80-c698-a935ad614066"
+        mock_permission_get()
+        mock_delete = responses.delete(f"{PERMISSIONS_URL}/{USER_PERMISSION_ID}")
 
-        # behavior
-        mock_delete = responses.delete(
-            f"https://connect.example/__api__/v1/content/{content_guid}/permissions/{uid}",
-        )
+        c = Client("https://connect.example", "12345")
+        permission = content_permissions(c).find(USER_PERMISSION_ID)
 
-        # setup
-        c = connect.Client("https://connect.example", "12345")
-        fake_permission = load_mock_dict(f"v1/content/{content_guid}/permissions/{uid}.json")
-        permission = Permission(c._ctx, **fake_permission)
-
-        # invoke
         permission.destroy()
 
-        # assert
         assert mock_delete.call_count == 1
 
 
 class TestPermissionUpdate:
     @responses.activate
     def test_request_shape(self):
-        # test data
-        uid = random.randint(0, 100)
-        content_guid = str(uuid.uuid4())
-        principal_guid = str(uuid.uuid4())
-        principal_type = "principal_type"
-        role = "role"
-        extraneous = "extraneous"
-
-        # define api behavior
-        responses.put(
-            f"https://connect.example/__api__/v1/content/{content_guid}/permissions/{uid}",
-            json={
-                # doesn't matter for this test
-            },
+        fake_permission = load_mock_dict(
+            f"v1/content/{CONTENT_GUID}/permissions/{USER_PERMISSION_ID}.json"
+        )
+        mock_permission_get()
+        mock_put = responses.put(
+            f"{PERMISSIONS_URL}/{USER_PERMISSION_ID}",
+            json=fake_permission,
             match=[
-                # assertion
                 matchers.json_params_matcher(
                     {
-                        # validate that initial permission fields are set
-                        "principal_guid": principal_guid,
-                        "principal_type": principal_type,
-                        "role": role,
-                        # validate that arguments passed to update are set
-                        "extraneous": extraneous,
+                        # the permission's own principal and role are always sent
+                        "principal_guid": fake_permission["principal_guid"],
+                        "principal_type": fake_permission["principal_type"],
+                        "role": fake_permission["role"],
+                        "extraneous": "extraneous",
                     },
                 ),
             ],
         )
 
-        # setup
-        c = connect.Client("https://connect.example", "12345")
-        permission = Permission(
-            c._ctx,
-            id=uid,
-            content_guid=content_guid,
-            principal_guid=principal_guid,
-            principal_type=principal_type,
-            role=role,
-        )
+        c = Client("https://connect.example", "12345")
+        permission = content_permissions(c).find(USER_PERMISSION_ID)
 
-        # invoke
-        # assertion occurs in match above
-        permission.update(extraneous=extraneous)
+        permission.update(extraneous="extraneous")
+
+        assert mock_put.call_count == 1
 
     @responses.activate
     def test_role_update(self):
-        # test data
-        old_role = "owner"
+        fake_permission = load_mock_dict(
+            f"v1/content/{CONTENT_GUID}/permissions/{USER_PERMISSION_ID}.json"
+        )
+        old_role = fake_permission["role"]
         new_role = "viewer"
+        assert old_role != new_role
 
-        uid = "94"
-        content_guid = "f2f37341-e21d-3d80-c698-a935ad614066"
-        fake_permission = load_mock_dict(f"v1/content/{content_guid}/permissions/{uid}.json")
-        fake_permission.update(role=new_role)
-
-        # define api behavior
-        uid = random.randint(0, 100)
-        content_guid = str(uuid.uuid4())
+        mock_permission_get()
         responses.put(
-            f"https://connect.example/__api__/v1/content/{content_guid}/permissions/{uid}",
-            json=fake_permission,
+            f"{PERMISSIONS_URL}/{USER_PERMISSION_ID}",
+            json={**fake_permission, "role": new_role},
             match=[
                 matchers.json_params_matcher(
                     {
-                        "principal_guid": None,
-                        "principal_type": None,
+                        "principal_guid": fake_permission["principal_guid"],
+                        "principal_type": fake_permission["principal_type"],
                         "role": new_role,
                     },
                 ),
             ],
         )
 
-        # setup
-        c = connect.Client("https://connect.example", "12345")
-        permission = Permission(c._ctx, id=uid, content_guid=content_guid, role=old_role)
+        c = Client("https://connect.example", "12345")
+        permission = content_permissions(c).find(USER_PERMISSION_ID)
 
-        # assert role change with respect to api response
         assert permission["role"] == old_role
         permission.update(role=new_role)
         assert permission["role"] == new_role
 
 
-class TestPermissionsCount:
+class TestPermissionFields:
     @responses.activate
-    def test(self):
-        # test data
-        content_guid = "f2f37341-e21d-3d80-c698-a935ad614066"
-        fake_permissions = load_mock_list(f"v1/content/{content_guid}/permissions.json")
+    def test_fields_are_read_by_key_only(self):
+        mock_permission_get()
 
-        # define api behavior
-        responses.get(
-            f"https://connect.example/__api__/v1/content/{content_guid}/permissions",
-            json=fake_permissions,
-        )
+        c = Client("https://connect.example", "12345")
+        permission = content_permissions(c).find(USER_PERMISSION_ID)
 
-        # setup
-        c = connect.Client("https://connect.example", "12345")
-        permissions = Permissions(c._ctx, content_guid=content_guid)
+        assert permission["role"] == "owner"
+        with pytest.raises(AttributeError):
+            _ = permission.role  # pyright: ignore[reportAttributeAccessIssue]
 
-        # invoke
-        count = permissions.count()
 
-        # assert response
-        assert count == len(fake_permissions)
+class TestPermissionsSequence:
+    @responses.activate
+    def test_reads_fetch_once(self):
+        fake_permissions = load_mock_list(f"v1/content/{CONTENT_GUID}/permissions.json")
+        mock_list = mock_permissions_fetch()
+
+        c = Client("https://connect.example", "12345")
+        permissions = content_permissions(c)
+
+        assert len(permissions) == len(fake_permissions)
+        assert list(permissions) == fake_permissions
+        assert permissions[0] == fake_permissions[0]
+        assert mock_list.call_count == 1
 
 
 class TestPermissionsCreate:
     @responses.activate
     def test(self):
-        # data
-        uid = "94"
-        content_guid = "f2f37341-e21d-3d80-c698-a935ad614066"
-        principal_guid = str(uuid.uuid4())
-        principal_type = "user"
-        role = "owner"
-        fake_permission = {
-            **load_mock_dict(f"v1/content/{content_guid}/permissions/{uid}.json"),
-            "principal_guid": principal_guid,
-            "principal_type": principal_type,
-            "role": role,
+        fake_permission = load_mock_dict(
+            f"v1/content/{CONTENT_GUID}/permissions/{USER_PERMISSION_ID}.json"
+        )
+        body = {
+            "principal_guid": fake_permission["principal_guid"],
+            "principal_type": fake_permission["principal_type"],
+            "role": fake_permission["role"],
         }
-
-        # behavior
         responses.post(
-            f"https://connect.example/__api__/v1/content/{content_guid}/permissions",
+            PERMISSIONS_URL,
             json=fake_permission,
-            match=[
-                matchers.json_params_matcher(
-                    {
-                        "principal_guid": principal_guid,
-                        "principal_type": principal_type,
-                        "role": role,
-                    },
-                ),
-            ],
+            match=[matchers.json_params_matcher(body)],
         )
 
-        # setup
-        c = connect.Client("https://connect.example", "12345")
-        permissions = Permissions(c._ctx, content_guid=content_guid)
+        c = Client("https://connect.example", "12345")
+        permission = content_permissions(c).create(**body)
 
-        # invoke
-        permission = permissions.create(
-            principal_guid=principal_guid,
-            principal_type=principal_type,
-            role=role,
-        )
-
-        # assert
         assert permission == fake_permission
 
-    def test_assertions(self):
-        # setup
-        principal_guid = "principal_guid"
-        content_guid = "content_guid"
-        c = Client("https://connect.example/__api__", "12345")
-        permissions = Permissions(c._ctx, content_guid=content_guid)
-        user = User(c._ctx, guid=principal_guid)
-        group = User(c._ctx, guid=principal_guid)
+    @responses.activate
+    def test_created_permission_can_be_destroyed(self):
+        fake_permission = load_mock_dict(
+            f"v1/content/{CONTENT_GUID}/permissions/{USER_PERMISSION_ID}.json"
+        )
+        responses.post(PERMISSIONS_URL, json=fake_permission)
+        mock_delete = responses.delete(f"{PERMISSIONS_URL}/{USER_PERMISSION_ID}")
 
-        # behavior
+        c = Client("https://connect.example", "12345")
+        permission = content_permissions(c).create(
+            principal_guid=USER_GUID, principal_type="user", role="owner"
+        )
+        permission.destroy()
+
+        assert mock_delete.call_count == 1
+
+    @responses.activate
+    def test_assertions(self):
+        c = Client("https://connect.example", "12345")
+        permissions = content_permissions(c)
+        user = found_user(c)
+
         with pytest.raises(TypeError, match="str"):
             permissions.create(  # pyright: ignore[reportCallIssue]
                 "not a user or group",
             )
-        with pytest.raises(ValueError):
+        with pytest.raises(TypeError, match="dict"):
+            permissions.create(
+                {"guid": "neither a user nor a group"},  # pyright: ignore[reportArgumentType]
+                role="viewer",
+            )
+        with pytest.raises(ValueError, match="principal_guid"):
             permissions.create(  # pyright: ignore[reportCallIssue]
                 user,
-                principal_guid=principal_guid,
+                principal_guid=USER_GUID,
             )
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="principal_type"):
             permissions.create(  # pyright: ignore[reportCallIssue]
                 user,
                 principal_type="viewer",
@@ -220,214 +223,190 @@ class TestPermissionsCreate:
 
     @responses.activate
     def test_user_group(self):
-        # data
-        content_guid = "CONTENT_GUID"
-        user_guid = "USER_GUID"
-        group_guid = "GROUP_GUID"
-
-        fake_user = {
-            "principal_guid": user_guid,
-            "principal_type": "user",
-            "role": "viewer",
-        }
-        fake_group = {
-            "principal_guid": group_guid,
-            "principal_type": "group",
-            "role": "viewer",
-        }
+        fake_permissions = load_mock_list(f"v1/content/{CONTENT_GUID}/permissions.json")
+        fake_user_permission, fake_group_permission = fake_permissions
         res_user = responses.post(
-            f"https://connect.example/__api__/v1/content/{content_guid}/permissions",
-            json=fake_user,
-            match=[matchers.json_params_matcher(fake_user)],
+            PERMISSIONS_URL,
+            json=fake_user_permission,
+            match=[
+                matchers.json_params_matcher(
+                    {"principal_guid": USER_GUID, "principal_type": "user", "role": "owner"}
+                )
+            ],
         )
         res_group = responses.post(
-            f"https://connect.example/__api__/v1/content/{content_guid}/permissions",
-            json=fake_group,
-            match=[matchers.json_params_matcher(fake_group)],
+            PERMISSIONS_URL,
+            json=fake_group_permission,
+            match=[
+                matchers.json_params_matcher(
+                    {"principal_guid": GROUP_GUID, "principal_type": "group", "role": "viewer"}
+                )
+            ],
         )
 
-        # setup
-        c = Client("https://connect.example/__api__", "12345")
-        permissions = Permissions(c._ctx, content_guid=content_guid)
-        user = User(c._ctx, guid=user_guid)
-        group = Group(c._ctx, guid=group_guid)
+        c = Client("https://connect.example", "12345")
+        permissions = content_permissions(c)
 
-        # invoke
-        user_perm = permissions.create(user, role="viewer")
-        group_perm = permissions.create(group, role="viewer")
+        user_perm = permissions.create(found_user(c), role="owner")
+        group_perm = permissions.create(found_group(c), role="viewer")
 
-        created_permissions = [user_perm, group_perm]
+        assert res_user.call_count == 1
+        assert res_group.call_count == 1
+        assert [user_perm, group_perm] == fake_permissions
 
-        # assert
+    @responses.activate
+    def test_user_group_recognised_by_fields(self):
+        """Stands in for Protocol-style users and groups, which are plain mappings of fields."""
+        fake_permissions = load_mock_list(f"v1/content/{CONTENT_GUID}/permissions.json")
+        fake_user_permission, fake_group_permission = fake_permissions
+        res_user = responses.post(
+            PERMISSIONS_URL,
+            json=fake_user_permission,
+            match=[
+                matchers.json_params_matcher(
+                    {"principal_guid": USER_GUID, "principal_type": "user", "role": "owner"}
+                )
+            ],
+        )
+        res_group = responses.post(
+            PERMISSIONS_URL,
+            json=fake_group_permission,
+            match=[
+                matchers.json_params_matcher(
+                    {"principal_guid": GROUP_GUID, "principal_type": "group", "role": "viewer"}
+                )
+            ],
+        )
+
+        c = Client("https://connect.example", "12345")
+        permissions = content_permissions(c)
+        user = load_mock_dict(f"v1/users/{USER_GUID}.json")
+        group = load_mock_dict(f"v1/groups/{GROUP_GUID}.json")
+
+        permissions.create(user, role="owner")  # pyright: ignore[reportArgumentType, reportCallIssue]
+        permissions.create(group, role="viewer")  # pyright: ignore[reportArgumentType, reportCallIssue]
+
         assert res_user.call_count == 1
         assert res_group.call_count == 1
 
-        for permission in created_permissions:
-            assert isinstance(permission, Permission)
 
-        assert created_permissions == [
-            Permission(
-                c._ctx,
-                principal_guid=user_guid,
-                principal_type="user",
-                role="viewer",
-            ),
-            Permission(
-                c._ctx,
-                principal_guid=group_guid,
-                principal_type="group",
-                role="viewer",
-            ),
-        ]
+class TestPermissionsFetch:
+    @responses.activate
+    def test(self):
+        fake_permissions = load_mock_list(f"v1/content/{CONTENT_GUID}/permissions.json")
+        mock_permissions_fetch()
+
+        c = Client("https://connect.example", "12345")
+        permissions = content_permissions(c).fetch()
+
+        assert list(permissions) == fake_permissions
+
+    @responses.activate
+    def test_conditions(self):
+        fake_permissions = load_mock_list(f"v1/content/{CONTENT_GUID}/permissions.json")
+        mock_list = mock_permissions_fetch()
+
+        c = Client("https://connect.example", "12345")
+        permissions = content_permissions(c).fetch(principal_type="group")
+
+        assert list(permissions) == [fake_permissions[1]]
+        assert mock_list.call_count == 1
+
+
+class TestPermissionsFindBy:
+    @responses.activate
+    def test(self):
+        fake_permissions = load_mock_list(f"v1/content/{CONTENT_GUID}/permissions.json")
+        mock_list = mock_permissions_fetch()
+
+        c = Client("https://connect.example", "12345")
+        permission = content_permissions(c).find_by(principal_guid=GROUP_GUID)
+
+        assert permission == fake_permissions[1]
+        assert mock_list.call_count == 1
+
+    @responses.activate
+    def test_no_match(self):
+        mock_permissions_fetch()
+
+        c = Client("https://connect.example", "12345")
+
+        assert content_permissions(c).find_by(principal_guid="not-a-principal") is None
 
 
 class TestPermissionsFind:
     @responses.activate
-    def test(self):
-        # test data
-        content_guid = "f2f37341-e21d-3d80-c698-a935ad614066"
-        fake_permissions = load_mock(f"v1/content/{content_guid}/permissions.json")
+    def test_numeric_id(self):
+        mock_get = mock_permission_get()
 
-        # define api behavior
-        responses.get(
-            f"https://connect.example/__api__/v1/content/{content_guid}/permissions",
-            json=fake_permissions,
-        )
+        c = Client("https://connect.example", "12345")
+        permission = content_permissions(c).find(94)  # pyright: ignore[reportArgumentType]
 
-        # setup
-        c = connect.Client("https://connect.example", "12345")
-        permissions = Permissions(c._ctx, content_guid=content_guid)
+        assert permission["id"] == USER_PERMISSION_ID
+        assert mock_get.call_count == 1
 
-        # invoke
-        permissions = permissions.find()
-
-        # assert response
-        assert permissions == fake_permissions
-
-
-class TestPermissionsFindOne:
     @responses.activate
     def test(self):
-        # test data
-        content_guid = "f2f37341-e21d-3d80-c698-a935ad614066"
-        fake_permissions = load_mock_list(f"v1/content/{content_guid}/permissions.json")
-
-        # define api behavior
-        responses.get(
-            f"https://connect.example/__api__/v1/content/{content_guid}/permissions",
-            json=fake_permissions,
+        fake_permission = load_mock(
+            f"v1/content/{CONTENT_GUID}/permissions/{USER_PERMISSION_ID}.json"
         )
+        mock_get = mock_permission_get()
 
-        # setup
-        c = connect.Client("https://connect.example", "12345")
-        permissions = Permissions(c._ctx, content_guid=content_guid)
+        c = Client("https://connect.example", "12345")
+        permission = content_permissions(c).find(USER_PERMISSION_ID)
 
-        # invoke
-        permission = permissions.find_one()
-
-        # assert response
-        assert permission == fake_permissions[0]
-
-
-class TestPermissionsGet:
-    @responses.activate
-    def test(self):
-        # data
-        uid = "94"
-        content_guid = "f2f37341-e21d-3d80-c698-a935ad614066"
-        fake_permission = load_mock(f"v1/content/{content_guid}/permissions/{uid}.json")
-
-        # behavior
-        responses.get(
-            f"https://connect.example/__api__/v1/content/{content_guid}/permissions/{uid}",
-            json=fake_permission,
-        )
-
-        # setup
-        c = connect.Client("https://connect.example", "12345")
-        permissions = Permissions(c._ctx, content_guid=content_guid)
-
-        # invoke
-        permission = permissions.get(uid)
-
-        # assert
         assert permission == fake_permission
+        assert mock_get.call_count == 1
 
 
 class TestPermissionsDestroy:
     @responses.activate
     def test_destroy(self):
-        # data
-        content_guid = "f2f37341-e21d-3d80-c698-a935ad614066"
-        fake_permissions = load_mock_list(f"v1/content/{content_guid}/permissions.json")
+        mock_list = mock_permissions_fetch()
+        mock_get = mock_permission_get()
+        mock_user_permission_delete = responses.delete(f"{PERMISSIONS_URL}/{USER_PERMISSION_ID}")
+        mock_group_permission_delete = responses.delete(f"{PERMISSIONS_URL}/{GROUP_PERMISSION_ID}")
 
-        assert fake_permissions[0]["principal_type"] == "user"
-        user_permission_id = fake_permissions[0]["id"]
-        assert fake_permissions[1]["principal_type"] == "group"
-        group_permission_id = fake_permissions[1]["id"]
-        assert user_permission_id != group_permission_id
+        c = Client("https://connect.example", "12345")
+        permissions = content_permissions(c)
+        user = found_user(c)
+        group = found_group(c)
+        permission = permissions.find(USER_PERMISSION_ID)
+        assert mock_get.call_count == 1
 
-        fake_manual_user_permission = load_mock_dict(
-            f"v1/content/{content_guid}/permissions/{user_permission_id}.json"
-        )
+        permissions.destroy(USER_PERMISSION_ID)
+        permissions.destroy(permission)
+        permissions.destroy(user)
+        permissions.destroy(group)
 
-        fake_user = load_mock_dict("v1/user.json")
-        fake_group = load_mock_dict("v1/groups/6f300623-1e0c-48e6-a473-ddf630c0c0c3.json")
+        # one fetch each for the user and the group
+        assert mock_list.call_count == 2
+        # one more find, for the permission id
+        assert mock_get.call_count == 2
+        # by id, by permission and by user
+        assert mock_user_permission_delete.call_count == 3
+        assert mock_group_permission_delete.call_count == 1
 
-        # behavior
+    @responses.activate
+    def test_principal_without_permission(self):
+        responses.get(PERMISSIONS_URL, json=[])
 
-        # Used in internal for-loop
-        mock_permissions_get = [
-            # Used to find all permissions when searching for user and group
-            responses.get(
-                f"https://connect.example/__api__/v1/content/{content_guid}/permissions",
-                json=fake_permissions,
-            ),
-            # Retrieve permissions object for permission id
-            responses.get(
-                f"https://connect.example/__api__/v1/content/{content_guid}/permissions/{user_permission_id}",
-                json=fake_manual_user_permission,
-            ),
-        ]
-        # permission delete
-        mock_permission_deletes = [
-            responses.delete(
-                f"https://connect.example/__api__/v1/content/{content_guid}/permissions/{user_permission_id}",
-            ),
-            responses.delete(
-                f"https://connect.example/__api__/v1/content/{content_guid}/permissions/{group_permission_id}",
-            ),
-        ]
+        c = Client("https://connect.example", "12345")
+        permissions = content_permissions(c)
 
-        # setup
-        c = Client(api_key="12345", url="https://connect.example/")
-        ctx = Context(c)
-        permissions = Permissions(ctx, content_guid=content_guid)
+        with pytest.raises(ValueError, match=USER_GUID):
+            permissions.destroy(found_user(c))
 
-        # (Doesn't match any permissions, but that's okay)
-        user_to_remove = User(ctx, **fake_user)
-        group_to_remove = Group(ctx, **fake_group)
-        permission_to_remove = Permission(ctx, **fake_manual_user_permission)
+    @responses.activate
+    def test_invalid_type(self):
+        c = Client("https://connect.example", "12345")
+        permissions = content_permissions(c)
 
-        # invoke
-        permissions.destroy(permission_to_remove["id"])
-        permissions.destroy(permission_to_remove)
-        permissions.destroy(user_to_remove)
-
-        permissions.destroy(group_to_remove)
-
-        # Assert values
-        assert mock_permissions_get[0].call_count == 2
-        assert mock_permissions_get[1].call_count == 1
-
-        # permission_id, user -> permission_id, permission -> permission_id
-        assert mock_permission_deletes[0].call_count == 3
-        # group -> permission_id
-        assert mock_permission_deletes[1].call_count == 1
-        # assert mock_permission_deletes[2].call_count == 1
-
-        # Assert bad input value
         with pytest.raises(TypeError):
             permissions.destroy(
                 42  # pyright: ignore[reportArgumentType]
+            )
+        with pytest.raises(TypeError):
+            permissions.destroy(
+                {"guid": "neither a user nor a group"}  # pyright: ignore[reportArgumentType]
             )

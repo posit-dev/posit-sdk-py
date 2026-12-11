@@ -35,7 +35,7 @@ def test__delitem__():
 
     # setup
     c = Client("https://connect.example.com", "12345")
-    content = c.content.get(guid)
+    content = c.content.find(guid)
 
     # invoke
     del content.environment_variables["TEST"]
@@ -73,7 +73,7 @@ def test__getitem__():
 
     # setup
     c = Client("https://connect.example.com", "12345")
-    content = c.content.get(guid)
+    content = c.content.find(guid)
 
     # invoke
     with pytest.raises(NotImplementedError):
@@ -98,7 +98,7 @@ def test__iter__():
 
     # setup
     c = Client("https://connect.example.com", "12345")
-    content = c.content.get(guid)
+    content = c.content.find(guid)
 
     # invoke
     iterator = iter(content.environment_variables)
@@ -130,7 +130,7 @@ def test__len__():
 
     # setup
     c = Client("https://connect.example.com", "12345")
-    content = c.content.get(guid)
+    content = c.content.find(guid)
 
     # invoke
     length = len(content.environment_variables)
@@ -169,7 +169,7 @@ def test__setitem__():
 
     # setup
     c = Client("https://connect.example.com", "12345")
-    content = c.content.get(guid)
+    content = c.content.find(guid)
 
     # invoke
     content.environment_variables["TEST"] = "TEST"
@@ -198,7 +198,7 @@ def test_clear():
 
     # setup
     c = Client("https://connect.example.com", "12345")
-    content = c.content.get(guid)
+    content = c.content.find(guid)
 
     # invoke
     content.environment_variables.clear()
@@ -236,7 +236,7 @@ def test_create():
 
     # setup
     c = Client("https://connect.example.com", "12345")
-    content = c.content.get(guid)
+    content = c.content.find(guid)
 
     # invoke
     content.environment_variables.create("TEST", "TEST")
@@ -274,7 +274,7 @@ def test_delete():
 
     # setup
     c = Client("https://connect.example.com", "12345")
-    content = c.content.get(guid)
+    content = c.content.find(guid)
 
     # invoke
     content.environment_variables.delete("TEST")
@@ -302,7 +302,7 @@ def test_find():
 
     # setup
     c = Client("https://connect.example.com", "12345")
-    content = c.content.get(guid)
+    content = c.content.find(guid)
 
     # invoke
     envvars = content.environment_variables.find()
@@ -331,7 +331,7 @@ def test_items():
 
     # setup
     c = Client("https://connect.example.com", "12345")
-    content = c.content.get(guid)
+    content = c.content.find(guid)
 
     # invoke
     with pytest.raises(NotImplementedError):
@@ -367,7 +367,7 @@ class TestUpdate:
 
         # setup
         c = Client("https://connect.example.com", "12345")
-        content = c.content.get(guid)
+        content = c.content.find(guid)
 
         # invoke
         content.environment_variables.update(TEST="TEST")
@@ -404,7 +404,7 @@ class TestUpdate:
 
         # setup
         c = Client("https://connect.example.com", "12345")
-        content = c.content.get(guid)
+        content = c.content.find(guid)
 
         # invoke
         content.environment_variables.update({"TEST": "TEST"})
@@ -441,7 +441,7 @@ class TestUpdate:
 
         # setup
         c = Client("https://connect.example.com", "12345")
-        content = c.content.get(guid)
+        content = c.content.find(guid)
 
         class Test:
             def __getitem__(self, key):
@@ -485,7 +485,7 @@ class TestUpdate:
 
         # setup
         c = Client("https://connect.example.com", "12345")
-        content = c.content.get(guid)
+        content = c.content.find(guid)
 
         # invoke
         content.environment_variables.update([("TEST", "TEST")])
@@ -522,7 +522,7 @@ class TestUpdate:
 
         # setup
         c = Client("https://connect.example.com", "12345")
-        content = c.content.get(guid)
+        content = c.content.find(guid)
 
         # invoke
         with pytest.raises(TypeError):
@@ -541,7 +541,7 @@ class TestUpdate:
 
         # setup
         c = Client("https://connect.example.com", "12345")
-        content = c.content.get(guid)
+        content = c.content.find(guid)
 
         # invoke
         with pytest.raises(ValueError):
@@ -560,7 +560,7 @@ class TestUpdate:
 
         # setup
         c = Client("https://connect.example.com", "12345")
-        content = c.content.get(guid)
+        content = c.content.find(guid)
 
         # invoke
         with pytest.raises(TypeError):
@@ -579,7 +579,7 @@ class TestUpdate:
 
         # setup
         c = Client("https://connect.example.com", "12345")
-        content = c.content.get(guid)
+        content = c.content.find(guid)
 
         # invoke
         with pytest.raises(TypeError):

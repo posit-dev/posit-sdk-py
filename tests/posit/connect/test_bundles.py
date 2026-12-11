@@ -11,7 +11,7 @@ from posit.connect import Client
 from .api import get_path, load_mock
 
 
-class TestBundleDelete:
+class TestBundleDestroy:
     @responses.activate
     def test(self):
         content_guid = "f2f37341-e21d-3d80-c698-a935ad614066"
@@ -34,10 +34,10 @@ class TestBundleDelete:
 
         # setup
         c = Client("https://connect.example", "12345")
-        bundle = c.content.get(content_guid).bundles.get(bundle_id)
+        bundle = c.content.find(content_guid).bundles.find(bundle_id)
 
         # invoke
-        bundle.delete()
+        bundle.destroy()
 
         # assert
         assert mock_content_get.call_count == 1
@@ -76,7 +76,7 @@ class TestBundleDeploy:
 
         # setup
         c = Client("https://connect.example", "12345")
-        bundle = c.content.get(content_guid).bundles.get(bundle_id)
+        bundle = c.content.find(content_guid).bundles.find(bundle_id)
 
         # invoke
         task = bundle.deploy()
@@ -115,7 +115,7 @@ class TestBundleDownload:
 
         # setup
         c = Client("https://connect.example", "12345")
-        bundle = c.content.get(content_guid).bundles.get(bundle_id)
+        bundle = c.content.find(content_guid).bundles.find(bundle_id)
 
         # invoke
         bundle.download("pathname")
@@ -150,7 +150,7 @@ class TestBundleDownload:
 
         # setup
         c = Client("https://connect.example", "12345")
-        bundle = c.content.get(content_guid).bundles.get(bundle_id)
+        bundle = c.content.find(content_guid).bundles.find(bundle_id)
 
         # invoke
         output = io.BytesIO()
@@ -181,7 +181,7 @@ class TestBundleDownload:
 
         # setup
         c = Client("https://connect.example", "12345")
-        bundle = c.content.get(content_guid).bundles.get(bundle_id)
+        bundle = c.content.find(content_guid).bundles.find(bundle_id)
 
         # invoke
         with pytest.raises(TypeError):
@@ -211,7 +211,7 @@ class TestBundleDownload:
 
         # setup
         c = Client("https://connect.example", "12345")
-        bundle = c.content.get(content_guid).bundles.get(bundle_id)
+        bundle = c.content.find(content_guid).bundles.find(bundle_id)
 
         class _ReadOnly(io.RawIOBase):
             def readable(self):
@@ -251,7 +251,7 @@ class TestBundleDownload:
 
         # setup
         c = Client("https://connect.example", "12345")
-        bundle = c.content.get(content_guid).bundles.get(bundle_id)
+        bundle = c.content.find(content_guid).bundles.find(bundle_id)
 
         # invoke
         output = io.BytesIO()
@@ -292,7 +292,7 @@ class TestBundlesCreate:
 
         # setup
         c = Client("https://connect.example", "12345")
-        content = c.content.get(content_guid)
+        content = c.content.find(content_guid)
 
         # invoke
         data = pathname.read_bytes()
@@ -324,7 +324,7 @@ class TestBundlesCreate:
 
         # setup
         c = Client("https://connect.example", "12345")
-        content = c.content.get(content_guid)
+        content = c.content.find(content_guid)
 
         # invoke
         pathname = str(pathname.absolute())
@@ -347,7 +347,7 @@ class TestBundlesCreate:
 
         # setup
         c = Client("https://connect.example", "12345")
-        content = c.content.get(content_guid)
+        content = c.content.find(content_guid)
 
         # invoke
         with pytest.raises(TypeError):
@@ -356,7 +356,7 @@ class TestBundlesCreate:
             )
 
 
-class TestBundlesFind:
+class TestBundlesFetch:
     @responses.activate
     def test(self):
         content_guid = "f2f37341-e21d-3d80-c698-a935ad614066"
@@ -376,7 +376,7 @@ class TestBundlesFind:
         c = Client("https://connect.example", "12345")
 
         # invoke
-        bundles = c.content.get(content_guid).bundles.find()
+        bundles = list(c.content.find(content_guid).bundles.fetch())
 
         # assert
         assert mock_content_get.call_count == 1
@@ -385,7 +385,7 @@ class TestBundlesFind:
         assert bundles[0]["id"] == "101"
 
 
-class TestBundlesFindOne:
+class TestBundlesSequence:
     @responses.activate
     def test(self):
         content_guid = "f2f37341-e21d-3d80-c698-a935ad614066"
@@ -405,16 +405,46 @@ class TestBundlesFindOne:
         c = Client("https://connect.example", "12345")
 
         # invoke
-        bundle = c.content.get(content_guid).bundles.find_one()
+        bundles = c.content.find(content_guid).bundles
 
         # assert
+        assert len(bundles) == 1
+        assert bundles[0]["id"] == "101"
+        assert [bundle["id"] for bundle in bundles] == ["101"]
         assert mock_content_get.call_count == 1
         assert mock_bundles_get.call_count == 1
+
+
+class TestBundlesFindBy:
+    @responses.activate
+    def test(self):
+        content_guid = "f2f37341-e21d-3d80-c698-a935ad614066"
+
+        # behavior
+        responses.get(
+            f"https://connect.example/__api__/v1/content/{content_guid}",
+            json=load_mock(f"v1/content/{content_guid}.json"),
+        )
+
+        responses.get(
+            f"https://connect.example/__api__/v1/content/{content_guid}/bundles",
+            json=load_mock(f"v1/content/{content_guid}/bundles.json"),
+        )
+
+        # setup
+        c = Client("https://connect.example", "12345")
+        bundles = c.content.find(content_guid).bundles
+
+        # invoke
+        bundle = bundles.find_by(id="101")
+
+        # assert
         assert bundle
         assert bundle["id"] == "101"
+        assert bundles.find_by(id="not-a-bundle") is None
 
 
-class TestBundlesGet:
+class TestBundlesFind:
     @responses.activate
     def test(self):
         content_guid = "f2f37341-e21d-3d80-c698-a935ad614066"
@@ -435,7 +465,7 @@ class TestBundlesGet:
         c = Client("https://connect.example", "12345")
 
         # invoke
-        bundle = c.content.get(content_guid).bundles.get(bundle_id)
+        bundle = c.content.find(content_guid).bundles.find(bundle_id)
 
         # assert
         assert mock_content_get.call_count == 1
@@ -469,7 +499,7 @@ class TestBundlesActive:
         c._ctx.version = None
 
         # invoke
-        bundle = c.content.get(content_guid).bundles.active()
+        bundle = c.content.find(content_guid).bundles.active()
 
         # assert
         assert mock_content_get.call_count == 1
@@ -498,7 +528,7 @@ class TestBundlesActive:
         c._ctx.version = None
 
         # invoke
-        bundle = c.content.get(content_guid).bundles.active()
+        bundle = c.content.find(content_guid).bundles.active()
 
         # assert
         assert mock_content_get.call_count == 1

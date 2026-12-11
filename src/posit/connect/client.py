@@ -7,19 +7,20 @@ from typing_extensions import TYPE_CHECKING, Optional, overload
 from . import hooks, me
 from .auth import Auth
 from .config import Config
-from .content import Content
+from .content import Content, _Content
 from .context import Context, ContextManager, requires
-from .groups import Groups
+from .environments import _Environments
+from .groups import Groups, _Groups
 from .metrics.metrics import Metrics
 from .oauth.oauth import OAuth
 from .oauth.types import OAuthIntegrationType, OAuthTokenType
-from .resources import _PaginatedResourceSequence, _ResourceSequence
+from .resources import _PaginatedResourceSequence
 from .sessions import Session
-from .system import System
-from .tags import Tags
-from .tasks import Tasks
-from .users import User, Users
-from .vanities import Vanities
+from .system import System, _System
+from .tags import Tags, _Tags
+from .tasks import Tasks, _Tasks
+from .users import User, Users, _Users
+from .vanities import Vanities, _Vanities
 
 if TYPE_CHECKING:
     from requests import Response
@@ -266,7 +267,7 @@ class Client(ContextManager):
 
         # If the audience is not provided and there are multiple associations,
         # we will try to find the Connect API integration GUID from the content resource.
-        current_content_associations = self.content.get().oauth.associations.find()
+        current_content_associations = list(self.content.find().oauth.associations)
         if audience is None and len(current_content_associations) > 1:
             connect_api_integration_guids = [
                 a["oauth_integration_guid"]
@@ -298,12 +299,12 @@ class Client(ContextManager):
         Content
             The content resource instance.
         """
-        return Content(self._ctx)
+        return _Content(self._ctx, "v1/content")
 
     @property
     @requires(version="2023.05.0")
     def environments(self) -> Environments:
-        return _ResourceSequence(self._ctx, "v1/environments")
+        return _Environments(self._ctx, "v1/environments")
 
     @property
     def groups(self) -> Groups:
@@ -314,7 +315,7 @@ class Client(ContextManager):
         Groups
             The groups resource interface.
         """
-        return Groups(self._ctx)
+        return _Groups(self._ctx, "v1/groups")
 
     @property
     def me(self) -> User:
@@ -350,8 +351,8 @@ class Client(ContextManager):
         >>> from posit import connect
         >>> client = connect.Client()
         >>> content_guid = "2243770d-ace0-4782-87f9-fe2aeca14fc8"
-        >>> events = client.metrics.usage.find(content_guid=content_guid)
-        >>> len(events)
+        >>> events = client.metrics.usage.fetch(content_guid=content_guid)
+        >>> len(list(events))
         24
         """
         return Metrics(self._ctx)
@@ -378,7 +379,7 @@ class Client(ContextManager):
 
     @property
     def system(self) -> System:
-        return System(self._ctx, "v1/system")
+        return _System(self._ctx, "v1/system")
 
     @property
     def tags(self) -> Tags:
@@ -397,10 +398,10 @@ class Client(ContextManager):
 
         client = posit.connect.Client()
 
-        tags = client.tags.find()
+        tags = list(client.tags)
         ```
         """
-        return Tags(self._ctx, "v1/tags")
+        return _Tags(self._ctx, "v1/tags", uid="id")
 
     @property
     def tasks(self) -> Tasks:
@@ -412,7 +413,7 @@ class Client(ContextManager):
         tasks.Tasks
             The tasks resource instance.
         """
-        return Tasks(self._ctx)
+        return _Tasks(self._ctx, "v1/tasks")
 
     @property
     def users(self) -> Users:
@@ -424,11 +425,19 @@ class Client(ContextManager):
         Users
             The users resource instance.
         """
-        return Users(self._ctx)
+        return _Users(self._ctx, "v1/users")
 
     @property
     def vanities(self) -> Vanities:
-        return Vanities(self._ctx)
+        """
+        The vanities resource interface.
+
+        Returns
+        -------
+        vanities.Vanities
+            The vanities on the server.
+        """
+        return _Vanities(self._ctx, "v1/vanities", uid="content_guid")
 
     @property
     def version(self) -> str | None:

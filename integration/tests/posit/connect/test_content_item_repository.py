@@ -18,8 +18,8 @@ class TestContentItemRepository:
 
     @classmethod
     def teardown_class(cls):
-        cls.content.delete()
-        assert cls.client.content.count() == 0
+        cls.content.destroy()
+        assert len(cls.client.content) == 0
 
     @property
     def repo_repository(self):

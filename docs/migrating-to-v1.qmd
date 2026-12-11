@@ -1,0 +1,365 @@
+---
+title: Migrating to 1.0
+---
+
+Version 1.0 gives every Connect resource the same shape and the same vocabulary. This page lists each call that changed and what replaces it.
+
+## What changed everywhere
+
+- **Sequences are read directly.** Iterate, index or take the `len` of a sequence such as `content.bundles`. Use `fetch()` when you want to narrow it by conditions.
+- **`find` means one, by identifier.** It no longer returns a list. `get` is removed; use `find`.
+- **`find_by` returns the first match**, or `None`. `find_one` is removed.
+- **`destroy` removes a resource.** `delete` is removed.
+- **Fields are read by key**, for example `bundle["id"]`. Reading a field as an attribute (`bundle.id`) is removed.
+
+A sequence asks Connect once, the first time it is read, and keeps that answer. To see changes made since then, get the sequence again:
+
+```python
+bundles = content.bundles
+len(bundles)           # asks Connect
+len(bundles)           # does not ask again
+len(content.bundles)   # a new sequence, so asks again
+```
+
+## Bundles
+
+| Before | After |
+|---|---|
+| `content.bundles.find()` | `content.bundles`, or `content.bundles.fetch()` |
+| `content.bundles.find_one()` | `content.bundles[0]`, or `next(iter(content.bundles), None)` |
+| `content.bundles.get(uid)` | `content.bundles.find(uid)` |
+| `bundle.delete()` | `bundle.destroy()` |
+| `bundle.metadata` | `bundle["metadata"]` |
+
+Unchanged: `content.bundles.create(archive)`, `content.bundles.active()`, `bundle.deploy()` and `bundle.download(output)`.
+
+New: `content.bundles.find_by(**conditions)`.
+
+`Bundle` and `Bundles` are now types that describe a bundle and a sequence of bundles. They can be used in type hints but cannot be constructed, and `BundleMetadata` is removed.
+
+## Tasks
+
+| Before | After |
+|---|---|
+| `client.tasks.get(uid)` | `client.tasks.find(uid)` |
+| `client.tasks.get(uid, first=10, wait=5)` | `client.tasks.find(uid, first=10, wait=5)` |
+| `task.update()` | `task.refresh()` |
+| `task.update(first=10, wait=5)` | `task.refresh(first=10, wait=5)` |
+| `task.id`, `task.output`, `task.finished` | `task["id"]`, `task["output"]`, `task["finished"]` |
+
+Unchanged: `task.wait_for()`, `task.is_finished`, `task.error_code` and `task.error_message`. Everything that starts server work still returns a task: `bundle.deploy()`, `content.deploy()`, `content.render()`, `variant.render()` and destroying a runtime cache.
+
+`task.refresh()` replaces `task.update()` because it reads the task's current state from Connect and changes nothing there; `update` is kept for resources Connect can modify. Calling `task.update()` now raises an error that points at `refresh`.
+
+Removed: passing the identifier by name (`get(uid=...)`); pass it positionally. `find` and `refresh` accept only `first` and `wait`, the two parameters Connect supports.
+
+Connect cannot list tasks, so `client.tasks` is not a sequence: it has `find` only, and cannot be iterated, indexed or measured.
+
+`Task` and `Tasks` are now types that describe a task and the tasks on a server. They can be used in type hints but cannot be constructed.
+
+## Permissions
+
+| Before | After |
+|---|---|
+| `content.permissions.find()` | `content.permissions`, or `content.permissions.fetch()` |
+| `content.permissions.find(role="owner")` | `content.permissions.fetch(role="owner")` |
+| `content.permissions.find_one(**conditions)` | `content.permissions.find_by(**conditions)` |
+| `content.permissions.find_one()` | `content.permissions[0]`, or `next(iter(content.permissions), None)` |
+| `content.permissions.get(uid)` | `content.permissions.find(uid)` |
+| `content.permissions.count()` | `len(content.permissions)` |
+| `permission.update({"role": "owner"})` | `permission.update(role="owner")` |
+| `permission.role`, `permission.principal_guid` | `permission["role"]`, `permission["principal_guid"]` |
+
+Unchanged: `content.permissions.create(user_or_group, role=...)`, `content.permissions.create(principal_guid=..., principal_type=..., role=...)`, `content.permissions.destroy(...)` with a permission id, a permission, a user or a group, `permission.update(role=...)` and `permission.destroy()`.
+
+New: reading `content.permissions` as a sequence (iteration, indexing and `len`).
+
+Removed: passing a dictionary to `permission.update`; pass fields by name.
+
+`Permission` and `Permissions` are now types that describe a permission and a content item's sequence of permissions. They can be used in type hints but cannot be constructed.
+
+## Vanities
+
+| Before | After |
+|---|---|
+| `client.vanities.all()` | `client.vanities`, or `client.vanities.fetch()` |
+| `Vanity(ctx, **fields)` | Not constructible; read one from `client.vanities` or `content.vanity` |
+
+Unchanged: `vanity.destroy()` and `content.create_vanity(path=..., force=...)`. The vanity of a content item, `content.vanity`, did change: see [Content item](#content-item).
+
+New: `client.vanities.find(content_guid)`, which finds the vanity of a content item, and `client.vanities.find_by(**conditions)`, for example `client.vanities.find_by(path="/my-dashboard/")`.
+
+Connect creates a vanity through its content item, so `client.vanities` has no `create`. Use `content.create_vanity()`.
+
+`Vanity` and `Vanities` are now types that describe a vanity and the vanities on a server. They can be used in type hints but cannot be constructed, and `Vanity.AfterDestroyCallback` and `Vanity.VanityAttributes` are removed.
+
+## OAuth
+
+### Integrations
+
+| Before | After |
+|---|---|
+| `client.oauth.integrations.find()` | `client.oauth.integrations`, or `client.oauth.integrations.fetch()` |
+| `client.oauth.integrations.get(guid)` | `client.oauth.integrations.find(guid)` |
+| `integration.delete()` | `integration.destroy()` |
+| `integration.update({"name": "new"})` | `integration.update(name="new")` |
+| `integration.associations.find()` | `integration.associations`, or `integration.associations.fetch()` |
+
+Unchanged: `client.oauth.integrations.create(...)`, `client.oauth.integrations.find_by(...)` with the same conditions as before (`integration_type`, `auth_type`, `name`, `description`, `guid`, `config`), and `integration.update(name=..., description=..., config=...)`.
+
+New: `integration.associations.find_by(...)`, with the same conditions as on a content item's associations.
+
+Removed: passing a mapping to `integration.update`; pass the fields by name. Passing the identifier by name (`get(guid=...)`); pass it positionally.
+
+### Sessions
+
+| Before | After |
+|---|---|
+| `client.oauth.sessions.find()` | `client.oauth.sessions`, or `client.oauth.sessions.fetch()` |
+| `client.oauth.sessions.find(all=True)` | `client.oauth.sessions.fetch(all=True)` |
+| `client.oauth.sessions.get(guid)` | `client.oauth.sessions.find(guid)` |
+| `session.delete()` | `session.destroy()` |
+
+New: `client.oauth.sessions.find_by(**conditions)`.
+
+Removed: passing the identifier by name (`get(guid=...)`); pass it positionally.
+
+### Associations of a content item
+
+| Before | After |
+|---|---|
+| `content.oauth.associations.find()` | `content.oauth.associations`, or `content.oauth.associations.fetch()` |
+| `content.oauth.associations.delete()` | `content.oauth.associations.destroy()` |
+
+Unchanged: `content.oauth.associations.find_by(...)` and `content.oauth.associations.update(guid)` or `update([guid, ...])`.
+
+Connect has no endpoint for a single association, so an association has no `update` or `destroy` of its own. `update` and `destroy` on the sequence act on all of a content item's associations at once.
+
+### Everything else
+
+Credential exchange is unchanged: `client.oauth.get_credentials(...)`, `client.oauth.get_content_credentials(...)`, `client.oauth.has_content_credentials()` and `client.with_user_session_token(...)`.
+
+`Integration`, `Integrations`, `Session`, `Sessions`, `Association`, `IntegrationAssociations` and `ContentItemAssociations` are now types that describe the resources and their sequences. They can be used in type hints but cannot be constructed. Read their fields by key (`session["oauth_integration_guid"]`), not as attributes.
+
+## Tags
+
+| Before | After |
+|---|---|
+| `client.tags.find()` | `client.tags`, or `client.tags.fetch()` |
+| `client.tags.find(name=..., parent=...)` | `client.tags.fetch(name=..., parent=...)` |
+| `client.tags.get(tag_id)` | `client.tags.find(tag_id)` |
+| `tag.parent_tag` | `tag.parent` |
+| `tag.child_tags.find()` | `tag.children` |
+| `tag.descendant_tags.find()` | `tag.descendants` |
+| `tag.content_items.find()` | `tag.content` |
+| `content.tags.find()` | `content.tags`, or `content.tags.fetch()` |
+| `content.tags.delete(tag)` | `content.tags.remove(tag)` |
+
+Unchanged: `client.tags.create(name=..., parent=...)`, `tag.update(...)`, `tag.destroy()` and `content.tags.add(tag)`. `parent=` still takes a tag and `parent_id=` its identifier.
+
+New: `client.tags.find_by(name=..., parent=...)`.
+
+`tag.children`, `tag.descendants`, `tag.content` and `content.tags` are sequences: iterate, index or take their `len`. Like every sequence they ask Connect once, so read the property again to see tags added or removed since. `fetch()` returns an iterable, not a list; wrap it in `list()` if you need to index it or take its length.
+
+`content.tags.remove(tag)` replaces `delete` because it takes the tag off the content item and leaves the tag itself on the server; `tag.destroy()` is what removes a tag.
+
+`Tag`, `Tags` and `ContentItemTags` are now types that describe a tag, the tags on a server and the tags of a content item. They can be used in type hints but cannot be constructed, and `ChildTags`, `DescendantTags` and `TagContentItems` are removed.
+
+## Schedules
+
+| Before | After |
+|---|---|
+| `content.schedule.find_one()` | `next(iter(content.schedule), None)`, or `content.schedule[0]` when a schedule is known to exist |
+| `content.schedule.delete()` | `for schedule in content.schedule: schedule.destroy()` |
+| `schedule.id`, `schedule.type`, `schedule.timezone` | `schedule["id"]`, `schedule["type"]`, `schedule["timezone"]` |
+
+Unchanged: `content.schedule.create(...)`, which still creates the schedule or updates the existing one, `schedule.rule` and `schedule.destroy()`. `variant.schedules` behaves the same as `content.schedule`.
+
+New: `content.schedule` is a sequence holding zero or one schedules, so it can be iterated, indexed and measured. It also has `fetch()`, `find(uid)` and `find_by(**conditions)`. `find` looks a schedule up by its identifier on the whole server, so it can return the schedule of another variant.
+
+`content.schedule` now returns a new sequence on every access, so it warns that the schedule API is experimental on every access and not only the first. A sequence held in a variable is a snapshot: after `create` or `destroy`, read `content.schedule` again to see the change. `create` itself always asks Connect whether a schedule exists, so it never duplicates one.
+
+Removed: `content.schedule.delete()` did nothing when the content was unscheduled and ignored a schedule that had already been removed. The loop above keeps the first behaviour; `schedule.destroy()` raises if the schedule is already gone.
+
+`Schedule` and `Schedules` are now types that describe a schedule and the schedule of a variant. They can be used in type hints but cannot be constructed. `Schedules.app_id` and `Schedules.variant_id` are removed; read `app_id` and `variant_id` from the schedule itself.
+
+## Variants
+
+Variants are not handed out by a public property; they are what `content.render()` and `content.schedule` work through. This section matters only if you imported `posit.connect.variants` or reached a variant another way.
+
+| Before | After |
+|---|---|
+| `variants.find()` | `variants`, or `variants.fetch()` |
+| `Variants(ctx, content_guid)` | removed; `Variants` cannot be constructed |
+| `Variant(ctx, **fields)` | removed; `Variant` cannot be constructed |
+| `variants.content_guid` | removed |
+| `variant.id`, `variant.is_default` | `variant["id"]`, `variant["is_default"]` |
+
+Unchanged: `variant.render()`, which still returns a task, `variant.schedules` and `variant.send_mail(to)`. `content.render()` and `content.schedule` behave as before.
+
+New: the variants of a content item are a sequence, so they can be iterated, indexed and measured. The sequence also has `find(uid)` and `find_by(**conditions)`. `find` looks a variant up by its identifier on the whole server, so it can return the variant of another content item.
+
+Connect has no endpoint this SDK uses to create, update or destroy a variant, so the sequence has no `create` and a variant has no `update` or `destroy`.
+
+`Variant` and `Variants` are now types that describe a variant and the variants of a content item. They can be used in type hints but cannot be constructed.
+
+## System
+
+| Before | After |
+|---|---|
+| `client.system.caches.runtime.find()` | `client.system.caches.runtime`, or `client.system.caches.runtime.fetch()` |
+| `isinstance(cache, SystemRuntimeCache)` | Not supported; `SystemRuntimeCache` is a type hint only |
+
+Unchanged: `cache.destroy()` and `cache.destroy(dry_run=True)`, and destroying a cache by its fields with `client.system.caches.runtime.destroy(language=..., version=..., image_name=..., dry_run=...)`. Both still return a task, or `None` for a dry run.
+
+New: reading `client.system.caches.runtime` as a sequence (iteration, indexing and `len`), and `client.system.caches.runtime.find_by(**conditions)`, for example `find_by(language="Python", version="3.12.5")`.
+
+Removed: `client.system.caches.runtime.find()`, which returned a list. A runtime cache has no identifier in Connect and cannot be created through the API, so `client.system.caches.runtime` has no `find` or `create`. `fetch()` returns an iterable, not a list; wrap it in `list()` if you need to index it or take its length.
+
+`System`, `SystemCaches`, `SystemRuntimeCache` and `SystemRuntimeCaches` are now types that describe the system namespace, a runtime cache and the runtime caches on a server. They can be used in type hints but cannot be constructed.
+
+## Users
+
+| Before | After |
+|---|---|
+| `client.users.find()` | `client.users`, or `client.users.fetch()` |
+| `client.users.find(prefix=...)` | `client.users.fetch(prefix=...)` |
+| `client.users.find_one(prefix=...)` | `client.users.find_by(prefix=...)` |
+| `client.users.find_one()` | `next(iter(client.users), None)` |
+| `client.users.get(guid)` | `client.users.find(guid)` |
+| `client.users.count()` | `len(client.users)` |
+| `user.groups.find()` | `user.groups`, or `user.groups.fetch()` |
+| `user.groups.delete(group)` | `user.groups.remove(group)` |
+| `user.username`, `client.me.username` | `user["username"]`, `client.me["username"]` |
+
+Unchanged: `client.me`, `client.users.create(...)`, `user.update(...)`, `user.lock(force=...)`, `user.unlock()`, `user.content` and `user.groups.add(group)`.
+
+New: `client.users.find_by(**conditions)` also accepts field values, such as `client.users.find_by(username="jdoe")`. `prefix`, `user_role` and `account_status` are sent to Connect as filters; any other condition is compared with the user's fields as users are read.
+
+`client.users` reads users a page at a time. `client.users[0]`, a loop that stops early and `find_by` ask only for the pages they reach, while `len(client.users)` reads every page; it no longer asks Connect for the total alone. `fetch()` returns an iterable, not a list; wrap it in `list()` if you need to index it or take its length.
+
+`user.groups` is a sequence: iterate, index or take its `len`. It asks Connect once, so read the property again after `add` or `remove`. `user.groups.remove(group)` replaces `delete` because it takes the user out of the group and leaves the group itself on the server.
+
+`User`, `Users` and `UserGroups` are now types that describe a user, the users on a server and the groups of a user. They can be used in type hints but cannot be constructed, and `isinstance(x, User)` no longer works. `User.UpdateUser`, `Users.CreateUser` and `Users.FindUser` are removed.
+
+## Usage metrics
+
+| Before | After |
+|---|---|
+| `client.metrics.usage.find()` | `client.metrics.usage`, or `client.metrics.usage.fetch()` |
+| `client.metrics.usage.find(content_guid=guid, start=start, end=end)` | `client.metrics.usage.fetch(content_guid=guid, start=start, end=end)` |
+| `client.metrics.usage.find_one()` | `client.metrics.usage[0]`, or `next(iter(client.metrics.usage), None)` |
+| `client.metrics.usage.find_one(content_guid=guid, start=start)` | `next(iter(client.metrics.usage.fetch(content_guid=guid, start=start)), None)` |
+| `Visits(ctx).find(...)`, `Visits(ctx).find_one(...)` | `client.metrics.visits.fetch(...)`, `next(iter(client.metrics.visits.fetch(...)), None)` |
+| `ShinyUsage(ctx).find(...)`, `ShinyUsage(ctx).find_one(...)` | `client.metrics.shiny_usage.fetch(...)`, `next(iter(client.metrics.shiny_usage.fetch(...)), None)` |
+| `event.content_guid`, `event.started`, `event.path` | `event["content_guid"]`, `event["started"]`, `event["path"]` |
+| `UsageEvent.from_event(event)`, `from_visit_event`, `from_shiny_usage_event` | Removed; read `client.metrics.usage` |
+
+Unchanged: the conditions `content_guid`, `min_data_version`, `start` and `end`, and the fields of each event. `client.metrics.usage` still reads visits first and then Shiny sessions, and gives both the same fields.
+
+New: `client.metrics.visits` and `client.metrics.shiny_usage`, which replace constructing `Visits` and `ShinyUsage` from a context. All three sequences have `find_by(**conditions)`, which matches on an event's fields, for example `client.metrics.visits.find_by(path="/logs")`. To take the first event inside a time window, use `fetch` as shown above: `start`, `end` and `min_data_version` are conditions for `fetch`, not fields of an event.
+
+`fetch` returns an iterable that asks Connect for a page of events when iteration reaches it, where `find` read every page and returned a list. It can be read once, and a request that fails raises when iteration reaches it, not when `fetch` is called. Wrap it in `list(...)` to index it, take its length or read it again. `client.metrics.usage` asks for Shiny sessions only once every visit has been read.
+
+Removed: `find_one` on all three sequences, and the `UsageEvent.from_event`, `from_visit_event` and `from_shiny_usage_event` constructors.
+
+`find_by` also sends its conditions to Connect as query parameters, as it does for every resource. Connect ignores the ones it does not filter on.
+
+`Usage`, `UsageEvent`, `Visits`, `VisitEvent`, `ShinyUsage` and `ShinyUsageEvent` are now types that describe the sequences and their events. They can be used in type hints but cannot be constructed.
+
+## Groups
+
+| Before | After |
+|---|---|
+| `client.groups.find()` | `client.groups`, or `client.groups.fetch()` |
+| `client.groups.find(prefix=...)` | `client.groups.fetch(prefix=...)` |
+| `client.groups.find_one(prefix=...)` | `client.groups.find_by(prefix=...)` |
+| `client.groups.find_one()` | `next(iter(client.groups), None)` |
+| `client.groups.get(guid)` | `client.groups.find(guid)` |
+| `client.groups.count()` | `len(client.groups)` |
+| `group.delete()` | `group.destroy()` |
+| `group.members.find()` | `group.members`, or `group.members.fetch()` |
+| `group.members.count()` | `len(group.members)` |
+| `group.members.delete(user)` | `group.members.remove(user)` |
+| `group.members.delete(user_guid=...)` | `group.members.remove(user_guid=...)` |
+| `group.name` | `group["name"]` |
+
+Unchanged: `client.groups.create(name=..., unique_id=...)`, `group.members.add(user)` and `group.members.add(user_guid=...)`.
+
+New: `client.groups.find_by(**conditions)` also accepts field values, such as `client.groups.find_by(name="Friends")`. `prefix` is sent to Connect as a filter; any other condition is compared with the group's fields as groups are read.
+
+Removed: `client.groups.get`, `find_one` and `count`, `group.delete`, and `group.members.find`, `count` and `delete`, each replaced as in the table. `client.groups.find()` no longer returns a list; `find` takes a guid.
+
+`client.groups` reads groups a page at a time. `client.groups[0]`, a loop that stops early and `find_by` ask only for the pages they reach, while `len(client.groups)` reads every page; it no longer asks Connect for the total alone. `fetch()` returns an iterable, not a list; wrap it in `list()` if you need to index it or take its length.
+
+`group.members` is a sequence of users: iterate, index or take its `len`. It asks Connect once, reading every page, so read the property again after `add` or `remove`; `len(group.members)` no longer asks Connect for the total alone. `group.members.remove(user)` replaces `delete` because it takes the user out of the group and leaves the user on the server. Take care with the old names: every sequence has a `count(value)` method that counts occurrences of a value, so a leftover `group.members.count()` or `client.groups.count()` fails with a `TypeError`, not an `AttributeError`.
+
+`Group`, `Groups` and `GroupMembers` are now types that describe a group, the groups on a server and the users in a group. They can be used in type hints but cannot be constructed, and `isinstance(x, Group)` no longer works.
+
+## Content item
+
+| Before | After |
+|---|---|
+| `content.delete()` | `content.destroy()` |
+| `content.name` | `content["name"]` |
+| `content.vanity` (the path, a string) | `content.vanity["path"]`, after checking `content.vanity` is not `None` |
+| `content.vanity = "my-dashboard"` | `content.create_vanity(path="my-dashboard")` |
+| `del content.vanity` | `content.vanity.destroy()` |
+| `content.find_vanity()` | `content.vanity` |
+| `content.reset_vanity()` | Not needed; `content.vanity` asks Connect on every access |
+| `content.owner` (basic details when the item included them) | `content["owner"]` for the basic details, `content.owner` for the full user |
+| `content.oauth["content_guid"]` | `content["guid"]` |
+
+Unchanged: `content.update(...)`, `content.deploy()`, `content.render()`, `content.restart()`, `content.is_interactive`, `content.is_rendered`, `content.create_vanity(path=..., force=...)`, `content.repository`, `content.create_repository(...)`, `content.oauth.associations`, `content.get_lockfile()`, and the sequences a content item hands out: `content.bundles`, `content.environment_variables`, `content.permissions`, `content.tags`, `content.jobs`, `content.packages` and `content.schedule`. Finding and creating content through `client.content` is also unchanged for now. `content.update(...)` no longer requires `name` in its type hints; the request is the same.
+
+New: `content.vanity` as a resource, with `content.vanity.destroy()`.
+
+`content.vanity` is now the vanity itself, or `None` when the content item has none. It used to be the vanity's path as a string, so code that prints or compares it changes meaning without failing: read `content.vanity["path"]` where you want the path.
+
+```python
+vanity = content.vanity
+if vanity is not None:
+    print(vanity["path"])
+    vanity.destroy()
+```
+
+`content.vanity` and `content.repository` ask Connect on every access and keep nothing, so reading one twice costs two requests; keep the result in a variable to reuse it. Only a missing vanity or repository gives `None`. Any other error is raised, where `content.repository` used to return `None` for an error such as a missing permission.
+
+`content.owner` always asks Connect for the user, once per access, and returns the full `User`. It no longer returns the basic details from `content["owner"]` or writes them into the content item. `content["owner"]` is the plain dictionary Connect sends when the content item is requested with `include=owner`, as `client.content.find()` does; it is absent otherwise.
+
+`content.oauth` is no longer a mapping; it only gives `content.oauth.associations`.
+
+Removed: the `content.vanity` setter and deleter, `content.find_vanity()`, `content.reset_vanity()`, and the classes `ContentItemOwner`, `VanityMixin` and `ContentItemRepositoryMixin`.
+
+`ContentItem` and `ContentItemOAuth` are now types that describe a content item and its OAuth settings. They can be used in type hints but cannot be constructed, and `isinstance(x, ContentItem)` no longer works. `Lockfile` is unchanged.
+
+## Content
+
+The content items on a server, `client.content`, and the content items a user owns, `user.content`.
+
+| Before | After |
+|---|---|
+| `client.content.find()` | `client.content`, or `client.content.fetch()` |
+| `client.content.find(name=..., owner_guid=..., include=...)` | `client.content.fetch(name=..., owner_guid=..., include=...)` |
+| `client.content.find("owner")` | `client.content.fetch(include="owner")` |
+| `client.content.get(guid)` | `client.content.find(guid)` |
+| `client.content.get()` | `client.content.find()` |
+| `client.content.find_one()` | `next(iter(client.content), None)`, or `client.content[0]` when a content item is known to exist |
+| `client.content.find_one(name=...)` | `next(iter(client.content.fetch(name=...)), None)` |
+| `client.content.count()` | `len(client.content)` |
+| `user.content.find()`, `user.content.count()` | `user.content`, `len(user.content)` |
+| `client.content.owner_guid`, `user.content.owner_guid` | removed |
+
+Unchanged: `client.content.create(...)` and `client.content.find_by(...)`. `find_by` still asks Connect for every content item and compares the field values itself, so it matches on any field.
+
+`client.content.find(guid)` behaves as `get(guid)` did: with no identifier it uses the `CONNECT_CONTENT_GUID` environment variable, which Connect sets for running content, and it always asks Connect to include `owner`, `tags` and `vanity_url`. Pass the identifier positionally.
+
+`client.content.find()` used to return every content item. It now finds the content item named by `CONNECT_CONTENT_GUID`, and raises a `RuntimeError` when that variable is not set. Read `client.content` or call `client.content.fetch()` for every content item.
+
+New: `client.content` and `user.content` are sequences: iterate, index or take their `len`. Like every sequence they ask Connect once, so read the property again to see content items created or destroyed since. `fetch()` returns an iterable, not a list; wrap it in `list()` if you need to index it or take its length. `include` is passed by name.
+
+`user.content` is the same sequence narrowed to one owner, so every call above works on it and `fetch` cannot widen it to another owner. `user.content.find(guid)` and `user.content.create(...)` are not narrowed: they find any content item and create content owned by the caller, as before.
+
+Removed: `find_one` and `count`, replaced as in the table, and the `owner_guid` attribute of the sequence, which has no replacement.
+
+`Content` is now a type that describes a sequence of content items. It can be used in type hints but cannot be constructed.
