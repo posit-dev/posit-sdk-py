@@ -1,7 +1,7 @@
 """Request state for an A2A turn, shared by the A2A server and the tools that run inside it.
 
-This module does not import ``a2a-sdk``, so tools that run inside a turn can read the current
-request without the A2A extra installed.
+The ``a2a`` module re-exports `A2ARequest` and `current_request`. Code outside the SDK imports
+them from there.
 
 Connect sets two of the headers that this package reads, and the two work differently. Connect
 overwrites ``Posit-Connect-User-Session-Token`` with its own value, so a client cannot supply the
