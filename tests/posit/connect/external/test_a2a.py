@@ -16,6 +16,10 @@ import pytest
 from a2a.types import AgentSkill
 from a2a.utils.errors import UnsupportedOperationError
 from fastapi.testclient import TestClient
+from opentelemetry import trace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from typing_extensions import TYPE_CHECKING, Any, cast
 
 from posit.connect.external import a2a
@@ -1797,6 +1801,128 @@ def test_smallest_limit_that_holds_the_notice_and_one_character_is_accepted():
 def test_max_reply_chars_below_the_smallest_limit_is_rejected(limit: int):
     with pytest.raises(ValueError, match="max_reply_chars"):
         _app(Factory(), max_reply_chars=limit)
+
+
+# ---- Tracing ----------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def provider(monkeypatch: pytest.MonkeyPatch):
+    """Set what ``trace.get_tracer_provider`` returns, and fail if the code sets a provider."""
+
+    def install(value: Any) -> None:
+        monkeypatch.setattr(trace, "get_tracer_provider", lambda: value)
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("The SDK must not install a tracer provider.")
+
+    monkeypatch.setattr(trace, "set_tracer_provider", refuse)
+    return install
+
+
+def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == LOGGER_NAME and record.levelno == logging.WARNING
+    ]
+
+
+@pytest.mark.parametrize(
+    "unset_provider",
+    [
+        pytest.param(trace.ProxyTracerProvider(), id="proxy-provider"),
+        pytest.param(trace.NoOpTracerProvider(), id="no-op-provider"),
+    ],
+)
+def test_app_warns_once_when_no_tracer_provider_is_set(
+    provider: Any, unset_provider: Any, caplog: pytest.LogCaptureFixture
+):
+    provider(unset_provider)
+
+    with caplog.at_level(logging.WARNING, logger=LOGGER_NAME):
+        with TestClient(_app(Factory())) as client:
+            _send(client, "hi", "ctx")
+            _send(client, "again", "ctx")
+
+    [warning] = _warnings(caplog)
+    assert "tracer provider" in warning
+    assert "not exported" in warning
+
+
+def test_app_does_not_warn_when_a_tracer_provider_is_set(
+    provider: Any, caplog: pytest.LogCaptureFixture
+):
+    provider(TracerProvider())
+
+    with caplog.at_level(logging.WARNING, logger=LOGGER_NAME):
+        _app(Factory())
+
+    assert _warnings(caplog) == []
+
+
+def test_app_warns_and_continues_when_opentelemetry_is_not_installed(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+):
+    monkeypatch.setitem(sys.modules, "opentelemetry", None)
+    monkeypatch.setitem(sys.modules, "opentelemetry.trace", None)
+
+    with caplog.at_level(logging.WARNING, logger=LOGGER_NAME):
+        with TestClient(_app(Factory())) as client:
+            message = _send(client, "hi", "ctx").json()["result"]["message"]
+
+    [warning] = _warnings(caplog)
+    assert "opentelemetry is not installed" in warning
+    assert "not exported" in warning
+    assert _text_of(message) == "Answer."
+
+
+def test_app_does_not_install_a_tracer_provider():
+    before = trace.get_tracer_provider()
+
+    _app(Factory())
+
+    assert trace.get_tracer_provider() is before
+
+
+class SpanWritingAgent:
+    """An agent that records one span for each turn, as an agent with tracing does."""
+
+    def __init__(self, tracer: trace.Tracer) -> None:
+        self.tracer = tracer
+
+    def get_turns(self) -> list[Any]:
+        return []
+
+    async def stream_async(self, text: str, *, content: str) -> AsyncIterator[str]:
+        request = a2a.current_a2a_request()
+        assert request is not None
+        with self.tracer.start_as_current_span("commons_turn") as span:
+            span.set_attribute("enduser.id", request.visitor_guid or "")
+            span.set_attribute("commons.question", text)
+
+        async def stream() -> AsyncIterator[str]:
+            yield "Answer."
+
+        return stream()
+
+
+def test_span_that_an_agent_writes_reaches_the_exporter_through_a_message():
+    exporter = InMemorySpanExporter()
+    tracer_provider = TracerProvider()
+    tracer_provider.add_span_processor(SimpleSpanProcessor(exporter))
+    agent = SpanWritingAgent(tracer_provider.get_tracer("test"))
+
+    with TestClient(_app(lambda request: agent)) as client:
+        assert exporter.get_finished_spans() == ()
+        _send(client, "How many?", "ctx")
+
+    [span] = exporter.get_finished_spans()
+    assert span.name == "commons_turn"
+    assert dict(span.attributes or {}) == {
+        "enduser.id": "visitor",
+        "commons.question": "How many?",
+    }
 
 
 def test_a_quote_matches_a_paragraph_without_its_surrounding_spaces():

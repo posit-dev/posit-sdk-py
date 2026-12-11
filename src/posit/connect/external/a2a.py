@@ -321,6 +321,7 @@ def create_a2a_app(
             f"max_reply_chars must be more than {len(_TRUNCATION_CUT)}, "
             "so that a cut reply holds its notice and some text."
         )
+    _warn_when_spans_are_not_exported()
     template = _build_card(name, description, version, skills, base_url="")
     handler = DefaultRequestHandler(
         agent_executor=_CommonsExecutor(_Sessions(agent_factory, max_contexts), max_reply_chars),
@@ -343,6 +344,30 @@ def create_a2a_app(
         ),
     )
     return app
+
+
+def _warn_when_spans_are_not_exported() -> None:
+    """Log one warning when the process has no real OpenTelemetry tracer provider.
+
+    The server never installs a provider. The application owns that choice, and OpenTelemetry
+    allows one provider for each process. A missing ``opentelemetry`` package is not an error,
+    because spans are optional.
+    """
+    try:
+        from opentelemetry import trace
+    except ImportError:
+        logger.warning(
+            "opentelemetry is not installed, so spans are not exported. "
+            "Install opentelemetry-sdk and an exporter to export them."
+        )
+        return
+    if isinstance(
+        trace.get_tracer_provider(), (trace.ProxyTracerProvider, trace.NoOpTracerProvider)
+    ):
+        logger.warning(
+            "No OpenTelemetry tracer provider is set, so spans are not exported. "
+            "Set a tracer provider before you call create_a2a_app."
+        )
 
 
 def _localized_card(
