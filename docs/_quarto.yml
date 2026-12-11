@@ -113,6 +113,7 @@ quartodoc:
         - connect.oauth.associations
         - connect.oauth.integrations
         - connect.oauth.sessions
+        - connect.oauth.types
         - connect.packages
         - connect.permissions
         - connect.repository

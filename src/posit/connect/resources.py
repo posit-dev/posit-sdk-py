@@ -20,7 +20,6 @@ from typing_extensions import (
     overload,
 )
 
-from .context import Context
 from .cursors import CursorPaginator
 from .paginator import Paginator
 
@@ -96,6 +95,8 @@ def _resources_in_pages(sequence: _ResourceSequence, paginator: Paginator | Curs
 
 
 class ResourceSequence(Protocol[T]):
+    """The ordered resources of one kind in one place, iterated, indexed and measured directly."""
+
     @overload
     def __getitem__(self, index: SupportsIndex, /) -> T: ...
 

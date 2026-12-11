@@ -162,6 +162,8 @@ class Bundles(ResourceSequence[Bundle], Protocol):
     def active(self) -> Bundle | None:
         """Retrieve the active bundle.
 
+        Requires Connect 2025.02.0 or later.
+
         Returns
         -------
         Bundle | None

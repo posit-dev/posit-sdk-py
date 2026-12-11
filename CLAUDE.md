@@ -31,7 +31,7 @@ Vocabulary is defined in `GLOSSARY.md`; decisions are recorded in `adr/`.
 
 ### Client and Context
 
-- **`Client`** (`client.py`) — Entry point. Holds a `requests.Session` as `client.session` and sends requests through it with `get`, `post`, `put`, `patch` and `delete`, which take paths relative to the API root. Resource sequences are properties (`client.content`, `client.users`).
+- **`Client`** (`client.py`) — Entry point. Holds a `requests.Session` as `client.session` and sends requests through it with `request`, `get`, `post`, `put`, `patch` and `delete`, which take paths relative to the API root. Resource sequences and the other entry points are properties (`client.content`, `client.users`, `client.oauth`).
 - **`Context`** (`context.py`) — Holds a weak reference back to the `Client`. Lazily fetches and caches the server version. Passed to every resource and resource sequence as `_ctx`.
 
 ### Resources
@@ -41,14 +41,14 @@ Connect has one resource style, the Protocol style (`adr/0001`). The shared base
 - **Public types are Protocols.** A resource extends `Resource` and a resource sequence extends `ResourceSequence`. They carry the docstrings, can be used in type hints and cannot be constructed.
 - **Behaviour lives in private classes.** `_Name(_Resource, Name)` and `_Names(_ResourceSequence, Names)` with `_resource_class = _Name`. Write a private class only when there is behaviour to put in it; `jobs.py` is the smallest example.
 - **A resource is a mapping of its fields**, read by key (`item["key"]`). `_Resource` is a dict with `_ctx` and `_path`. `update` and `destroy` are opt-in: a resource has one only if its Protocol declares it, and its private class then extends `_Updatable` or `_Destroyable`, or writes its own.
-- **A resource sequence** is iterated, indexed and measured directly, and has `fetch` (many, narrowed by conditions), `find` (the one with this identifier), `find_by` (first match or `None`) and `create`. It fetches once, on first use; each accessor builds a new sequence on every access (`adr/0002`).
+- **A resource sequence** is iterated, indexed and measured directly. Its Protocol declares whichever of `fetch` (many, narrowed by conditions), `find` (the one with this identifier), `find_by` (first match or `None`) and `create` Connect supports for it. It fetches once, on first use; each accessor builds a new sequence on every access (`adr/0002`).
 - **A single child resource** is a property that returns the resource or `None` (`adr/0003`), such as `content.vanity`.
 
 Workbench (`src/posit/workbench/`) has its own, smaller `resources.py` and does not follow these rules.
 
 ### Version Gating
 
-The `@requires(version)` decorator (in `context.py`) gates methods by Connect server version. It compares `ctx.version` against the required version and raises `RuntimeError` if the server is too old. The gate goes on the private class; the Protocol states the minimum version in its docstring.
+The `@requires(version)` decorator (in `context.py`) gates methods by Connect server version. It compares `ctx.version` against the required version and raises `RuntimeError` if the server is too old. On a resource the gate goes on the private class, and the Protocol states the minimum version in its docstring.
 
 ### Pagination
 
