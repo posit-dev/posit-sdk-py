@@ -92,14 +92,13 @@ class GroupMembers(Resources):
         client = Client("https://posit.example.com", "API_KEY")
 
         group = client.groups.get("GROUP_GUID_HERE")
-        user = client.users.get("USER_GUID_HERE")
+        user = client.users.find("USER_GUID_HERE")
 
         # Add a user to the group
         group.members.add(user)
 
         # Add multiple users to the group
-        users = client.users.find()
-        for user in users:
+        for user in client.users:
             group.members.add(user)
 
         # Add a user to the group by GUID
@@ -111,11 +110,11 @@ class GroupMembers(Resources):
         * https://docs.posit.co/connect/api/#post-/v1/groups/-group_guid-/members
         """
         if user is not None:
-            from .users import User
+            from .users import _User
 
             if user_guid:
                 raise ValueError("Only one of `user=` or `user_guid=` should be provided.")
-            if not isinstance(user, User):
+            if not isinstance(user, _User):
                 raise TypeError(f"`user=` is not a `User` object. Received {user}")
 
             user_guid = user["guid"]
@@ -172,11 +171,11 @@ class GroupMembers(Resources):
         * https://docs.posit.co/connect/api/#delete-/v1/groups/-group_guid-/members/-user_guid-
         """
         if user is not None:
-            from .users import User
+            from .users import _User
 
             if user_guid:
                 raise ValueError("Only one of `user=` or `user_guid=` should be provided.")
-            if not isinstance(user, User):
+            if not isinstance(user, _User):
                 raise TypeError(f"`user=` is not a `User` object. Received {user}")
 
             user_guid = user["guid"]
@@ -214,15 +213,12 @@ class GroupMembers(Resources):
         * https://docs.posit.co/connect/api/#get-/v1/groups/-group_guid-/members
         """
         # Avoid circular import
-        from .users import User
+        from .users import _Users
 
         path = f"v1/groups/{self._group_guid}/members"
         paginator = Paginator(self._ctx, path)
-        member_dicts = paginator.fetch_results()
-
-        # For each member in the group
-        users = [User(self._ctx, **member_dict) for member_dict in member_dicts]
-        return users
+        users = _Users(self._ctx, "v1/users")
+        return [users._to_resource(member) for member in paginator.fetch_results()]
 
     def count(self) -> int:
         """Count the number of group members.

@@ -663,11 +663,9 @@ class ContentItem(Active, ContentItemRepositoryMixin, VanityMixin, BaseResource)
             # It is possible to get a content item that does not contain owner.
             # "owner" is an optional additional request param.
             # If it's not included, we can retrieve the information by `owner_guid`
-            from .users import Users
+            from .users import _Users
 
-            self["owner"] = Users(
-                self._ctx,
-            ).get(self["owner_guid"])
+            self["owner"] = _Users(self._ctx, "v1/users").find(self["owner_guid"])
         return self["owner"]
 
     @property

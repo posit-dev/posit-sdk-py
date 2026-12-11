@@ -7,7 +7,7 @@ class TestUser:
         cls.client = client = connect.Client()
 
         # Play nicely with other tests
-        cls.existing_user_count = client.users.count()
+        cls.existing_user_count = len(client.users)
 
         cls.aron = client.users.create(
             username="aron",
@@ -28,28 +28,48 @@ class TestUser:
     def test_lock(self):
         for user in (self.aron, self.bill, self.cole):
             user.lock()
-            assert len(self.client.users.find(account_status="locked")) == 1
+            assert len(list(self.client.users.fetch(account_status="locked"))) == 1
             user.unlock()
-        assert len(self.client.users.find(account_status="locked")) == 0
+        assert len(list(self.client.users.fetch(account_status="locked"))) == 0
 
     def test_count(self):
         # aron, bill, cole, and me (and existing user)
-        assert self.client.users.count() == 3 + self.existing_user_count
+        assert len(self.client.users) == 3 + self.existing_user_count
+
+    def test_fetch(self):
+        assert list(self.client.users.fetch(prefix="aron")) == [self.aron]
+        assert list(self.client.users.fetch(prefix="bill")) == [self.bill]
+        assert list(self.client.users.fetch(prefix="cole")) == [self.cole]
+
+    def test_find_by(self):
+        assert self.client.users.find_by(prefix="aron") == self.aron
+        assert self.client.users.find_by(prefix="bill") == self.bill
+        assert self.client.users.find_by(prefix="cole") == self.cole
 
     def test_find(self):
-        assert self.client.users.find(prefix="aron") == [self.aron]
-        assert self.client.users.find(prefix="bill") == [self.bill]
-        assert self.client.users.find(prefix="cole") == [self.cole]
+        assert self.client.users.find(self.aron["guid"]) == self.aron
+        assert self.client.users.find(self.bill["guid"]) == self.bill
+        assert self.client.users.find(self.cole["guid"]) == self.cole
 
-    def test_find_one(self):
-        assert self.client.users.find_one(prefix="aron") == self.aron
-        assert self.client.users.find_one(prefix="bill") == self.bill
-        assert self.client.users.find_one(prefix="cole") == self.cole
+    def test_update(self):
+        self.aron.update(first_name="Aron", last_name="Example")
+        assert self.aron["first_name"] == "Aron"
+        assert self.client.users.find(self.aron["guid"])["last_name"] == "Example"
 
-    def test_get(self):
-        assert self.client.users.get(self.aron["guid"]) == self.aron
-        assert self.client.users.get(self.bill["guid"]) == self.bill
-        assert self.client.users.get(self.cole["guid"]) == self.cole
+    def test_me(self):
+        me = self.client.me
+        assert me["guid"]
+        assert self.client.users.find(me["guid"])["username"] == me["username"]
+
+    def test_lock_self(self):
+        me = self.client.me
+        try:
+            me.lock()
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("locking your own account without force should fail")
+        assert not self.client.me["locked"]
 
     # Also tests Groups.members
     def test_user_group_interactions(self):
@@ -74,8 +94,8 @@ class TestUser:
                 self.cole["guid"],
             }
 
-            # `User.group.find()`
-            bill_groups = self.bill.groups.find()
+            # `User.groups`
+            bill_groups = self.bill.groups
             assert len(bill_groups) == 1
             assert bill_groups[0]["guid"] == test_group["guid"]
 
@@ -83,8 +103,8 @@ class TestUser:
             test_group.members.delete(self.bill)
             assert test_group.members.count() == 1
 
-            # `User.groups.delete()`
-            self.cole.groups.delete(test_group)
+            # `User.groups.remove()`
+            self.cole.groups.remove(test_group)
             assert test_group.members.count() == 0
 
         finally:

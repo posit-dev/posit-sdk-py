@@ -182,3 +182,27 @@ New: `content.schedule` is a sequence holding zero or one schedules, so it can b
 Removed: `content.schedule.delete()` did nothing when the content was unscheduled and ignored a schedule that had already been removed. The loop above keeps the first behaviour; `schedule.destroy()` raises if the schedule is already gone.
 
 `Schedule` and `Schedules` are now types that describe a schedule and the schedule of a variant. They can be used in type hints but cannot be constructed. `Schedules.app_id` and `Schedules.variant_id` are removed; read `app_id` and `variant_id` from the schedule itself.
+
+## Users
+
+| Before | After |
+|---|---|
+| `client.users.find()` | `client.users`, or `client.users.fetch()` |
+| `client.users.find(prefix=...)` | `client.users.fetch(prefix=...)` |
+| `client.users.find_one(prefix=...)` | `client.users.find_by(prefix=...)` |
+| `client.users.find_one()` | `next(iter(client.users), None)` |
+| `client.users.get(guid)` | `client.users.find(guid)` |
+| `client.users.count()` | `len(client.users)` |
+| `user.groups.find()` | `user.groups`, or `user.groups.fetch()` |
+| `user.groups.delete(group)` | `user.groups.remove(group)` |
+| `user.username`, `client.me.username` | `user["username"]`, `client.me["username"]` |
+
+Unchanged: `client.me`, `client.users.create(...)`, `user.update(...)`, `user.lock(force=...)`, `user.unlock()`, `user.content` and `user.groups.add(group)`.
+
+New: `client.users.find_by(**conditions)` also accepts field values, such as `client.users.find_by(username="jdoe")`. `prefix`, `user_role` and `account_status` are sent to Connect as filters; any other condition is compared with the user's fields as users are read.
+
+`client.users` reads users a page at a time. `client.users[0]`, a loop that stops early and `find_by` ask only for the pages they reach, while `len(client.users)` reads every page; it no longer asks Connect for the total alone. `fetch()` returns an iterable, not a list; wrap it in `list()` if you need to index it or take its length.
+
+`user.groups` is a sequence: iterate, index or take its `len`. It asks Connect once, so read the property again after `add` or `remove`. `user.groups.remove(group)` replaces `delete` because it takes the user out of the group and leaves the group itself on the server.
+
+`User`, `Users` and `UserGroups` are now types that describe a user, the users on a server and the groups of a user. They can be used in type hints but cannot be constructed, and `isinstance(x, User)` no longer works. `User.UpdateUser`, `Users.CreateUser` and `Users.FindUser` are removed.

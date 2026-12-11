@@ -95,7 +95,7 @@ class Permissions(ResourceSequence[Permission], Protocol):
         # Example groups and users
         groups = client.groups.find(prefix="GROUP_NAME_PREFIX_HERE")
         group = groups[0]
-        user = client.users.get("USER_GUID_HERE")
+        user = client.users.find("USER_GUID_HERE")
         users_and_groups = [user, *groups]
 
         # Add a group permission
@@ -204,7 +204,7 @@ class Permissions(ResourceSequence[Permission], Protocol):
         content_item = client.content.get(content_guid)
 
         # Destroy the permission of a user (if principal_guid is a user)
-        user = client.users.get(principal_guid)
+        user = client.users.find(principal_guid)
         content_item.permissions.destroy(user)
 
         # Destroy the permission of a group (if principal_guid is a group)
@@ -226,13 +226,10 @@ class Permissions(ResourceSequence[Permission], Protocol):
 def _principal_type(principal: object) -> str | None:
     # Avoid circular imports
     from .groups import Group
-    from .users import User
 
-    if isinstance(principal, User):
-        return "user"
     if isinstance(principal, Group):
         return "group"
-    # Protocol-style users and groups have no class to check, so they are told apart by fields.
+    # Protocol-style users have no class to check, so they are told apart by fields.
     if isinstance(principal, Mapping) and "guid" in principal:
         if "username" in principal:
             return "user"
