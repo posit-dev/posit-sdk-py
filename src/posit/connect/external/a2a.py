@@ -126,25 +126,48 @@ _CURRENT_REQUEST: ContextVar[Request | None] = ContextVar(
     "commons_a2a_current_request", default=None
 )
 
-# Commons writes each tool result's trust tag under this key of the result's ``extra`` mapping, with
-# the values "A" and "B". This relies on Commons internals (``commons._provenance``), which are not
-# public API. A renamed key or value labels every answer Untrusted, so the failure is closed.
+# The keys of a tool result's ``extra`` mapping that this server reads. The module docstring
+# documents each one. Commons writes ``commons_tag`` (``commons._provenance``). It is not public
+# API, so a renamed key or value labels every answer Untrusted, and the failure is closed. The
+# application's own tools write the other two keys.
 _TAG_EXTRA_KEY = "commons_tag"
+_CONTEXT_TEXT_KEY = "commons_context_text"
+_VERIFIED_RESULTS_KEY = "commons_verified_results"
 _TRUSTED_TAG = "A"
 # Commons labels an answer with this tag Cited only when its citation verifies. Commons keeps the
 # verdict inside its citation scanner, so this server checks each citation itself. See
-# `_cites_retrieved_context`.
+# `_checked_citations`.
 _CITATION_TAG = "B"
 # Only the output of this tool counts as retrieved context. A quote from any other tool, such as
 # code output that the model wrote, cannot verify a citation.
 _RETRIEVAL_TOOL = "search_context"
+# Only a successful, trusted result of this tool can list verified results.
+_MEASURE_TOOL = "call_measure"
 _CITATION_TITLE = '<span class="commons-citation-title">'
 _CITATION_QUOTE = re.compile(r"^> ?")
-_EMPHASIS = re.compile(r"[*_`]")
+# Markdown emphasis and code spans of at most 300 characters. A lone ``*`` or ``_`` stays. The
+# limit keeps the match linear in the length of the text, which the model writes.
+_EMPHASIS = re.compile(r"(?<!\w)(`+|\*{1,3}|_{1,3})(?=\S)(.{1,300}?)(?<=\S)\1(?!\w)", re.DOTALL)
 _WHITESPACE = re.compile(r"\s+")
 # The folds that Commons applies to a quote and its source before it compares them.
 _FOLDS = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "-", "—": "-"})
 _MIN_QUOTE_LENGTH = 10
+_CITATION_SOURCE = "Retrieved Commons context"
+
+# The limits of the caller that reads a reply (Posit Assistant). It keeps at most this many
+# citations and verified results, and drops one with a longer quote or source. The server sends
+# no entry that the caller would drop, so the size of the metadata has a fixed bound.
+_MAX_EVIDENCE = 8
+_MAX_QUOTE_CHARS = 600
+_MAX_SOURCE_CHARS = 200
+
+# The caller cuts the text of a reply at 20,000 characters, and refuses a reply of more than 1 MiB.
+_DEFAULT_MAX_REPLY_CHARS = 20_000
+_TRUNCATION_NOTICE = "[The server cut this reply because it was too long.]"
+# The notice is its own paragraph, so no paragraph of the answer holds it.
+_TRUNCATION_CUT = f"\n\n{_TRUNCATION_NOTICE}"
+# The caller splits the text of a reply into paragraphs at this break.
+_PARAGRAPH_BREAK = re.compile(r"\r?\n[ \t]*\r?\n")
 
 _TRUSTED = "Trusted"
 _CITED = "Cited"
@@ -202,6 +225,7 @@ def create_a2a_app(
     skills: Sequence[AgentSkill],
     version: str = "0.1.0",
     max_contexts: int = 100,
+    max_reply_chars: int = _DEFAULT_MAX_REPLY_CHARS,
 ) -> FastAPI:
     """Create a FastAPI application that serves agents over A2A.
 
@@ -272,6 +296,11 @@ def create_a2a_app(
         its next message starts a new conversation. A conversation with a message in flight or
         queued is not evicted, so the limit can be exceeded while every other conversation is busy.
         A conversation whose turn fails also loses its agent.
+    max_reply_chars
+        The most characters in the text of a reply. The default is 20,000, which is the limit of
+        Posit Assistant. The limit counts Unicode code points and includes the cut notice. A longer
+        reply is cut as the "Reply size" section says. A value above 20,000 does not help a reader
+        that applies its own limit, and a reply of more than 1 MiB is refused by Posit Assistant.
 
     Returns
     -------
@@ -282,13 +311,19 @@ def create_a2a_app(
     Raises
     ------
     ValueError
-        If ``max_contexts`` is less than 1.
+        If ``max_contexts`` is less than 1, or if ``max_reply_chars`` is too small to hold the cut
+        notice and one character of text.
     """
     if max_contexts < 1:
         raise ValueError("max_contexts must be at least 1.")
+    if max_reply_chars <= len(_TRUNCATION_CUT):
+        raise ValueError(
+            f"max_reply_chars must be more than {len(_TRUNCATION_CUT)}, "
+            "so that a cut reply holds its notice and some text."
+        )
     template = _build_card(name, description, version, skills, base_url="")
     handler = DefaultRequestHandler(
-        agent_executor=_CommonsExecutor(_Sessions(agent_factory, max_contexts)),
+        agent_executor=_CommonsExecutor(_Sessions(agent_factory, max_contexts), max_reply_chars),
         task_store=_BoundedTaskStore(_MAX_STORED_TASKS),
         agent_card=template,
     )
@@ -576,18 +611,31 @@ class _Sessions:
             del self._sessions[victim]
 
 
-class _Answer(NamedTuple):
-    """One agent answer: the model's text with its asides, and the label of its turn."""
+class _Evidence(NamedTuple):
+    """One citation or verified result: the quote and the name of its source."""
 
-    raw: str
+    quote: str
+    source: str
+
+
+class _Answer(NamedTuple):
+    """One agent answer: its visible text, the label of its turn, and its evidence.
+
+    The evidence is a set of candidates. `_fit_answer` keeps those that the final text supports.
+    """
+
+    text: str
     provenance: str
+    citations: tuple[_Evidence, ...] = ()
+    verified_results: tuple[_Evidence, ...] = ()
 
 
 class _CommonsExecutor(AgentExecutor):
     """Answers each A2A message with one agent message, or one failed task."""
 
-    def __init__(self, sessions: _Sessions) -> None:
+    def __init__(self, sessions: _Sessions, max_reply_chars: int) -> None:
         self._sessions = sessions
+        self._max_reply_chars = max_reply_chars
 
     async def execute(self, context: RequestContext, event_queue: EventQueue) -> None:
         # The SDK sets the context ID of every SendMessage request, generating one if needed.
@@ -596,7 +644,7 @@ class _CommonsExecutor(AgentExecutor):
         request = _a2a_request(context, context_id)
         try:
             answer = await self._answer(context, request)
-            reply = _reply(answer, context_id)
+            reply = _reply(_fit_answer(answer, self._max_reply_chars), context_id)
         except Exception:
             logger.exception("The agent failed in A2A context %r.", context_id)
             await event_queue.enqueue_event(_failed_task(context, context_id))
@@ -614,7 +662,13 @@ class _CommonsExecutor(AgentExecutor):
                 chunks = [chunk async for chunk in stream]
                 exchange = agent.get_turns()[before:]
         raw = "".join(chunk for chunk in chunks if isinstance(chunk, str))
-        return _Answer(raw=raw, provenance=_provenance_label(exchange, raw))
+        provenance, citations = _checked_citations(exchange, raw)
+        return _Answer(
+            text=_visible_text(raw, citations),
+            provenance=provenance,
+            citations=tuple(_Evidence(quote, _CITATION_SOURCE) for _, _, quote in citations),
+            verified_results=_verified_candidates(exchange),
+        )
 
 
 def _a2a_request(context: RequestContext, context_id: str) -> A2ARequest:
@@ -630,12 +684,21 @@ def _a2a_request(context: RequestContext, context_id: str) -> A2ARequest:
 
 
 def _reply(answer: _Answer, context_id: str) -> Message:
-    message = new_text_message(_visible_text(answer.raw), context_id=context_id)
-    message.metadata.update({"commons": {"provenance": answer.provenance}})
+    message = new_text_message(answer.text, context_id=context_id)
+    commons: dict[str, Any] = {"provenance": answer.provenance}
+    if answer.verified_results:
+        commons["verifiedResults"] = _evidence_json(answer.verified_results)
+    if answer.citations:
+        commons["citations"] = _evidence_json(answer.citations)
+    message.metadata.update({"commons": commons})
     badge_part = Part(text=_badge_html(answer.provenance), media_type="text/html")
     badge_part.metadata.update({"commons": {"kind": "provenance-badge"}})
     message.parts.append(badge_part)
     return message
+
+
+def _evidence_json(evidence: Sequence[_Evidence]) -> list[dict[str, str]]:
+    return [{"quote": item.quote, "source": item.source} for item in evidence]
 
 
 def _failed_task(context: RequestContext, context_id: str) -> Task:
@@ -649,36 +712,126 @@ def _failed_task(context: RequestContext, context_id: str) -> Task:
     )
 
 
-def _provenance_label(turns: Sequence[Any], raw: str) -> str:
-    """Return the label of one exchange.
+def _fit_answer(answer: _Answer, max_chars: int) -> _Answer:
+    """Return the answer as the server sends it: text of at most ``max_chars`` and its evidence.
+
+    This is the only place that cuts a text and decides which evidence stays. The caller of the
+    server keeps a citation or a verified result only when its quote is a whole paragraph of the
+    text it reads, so an entry stays only when its quote is a whole paragraph that the cut kept.
+    """
+    text, whole = _cut_to_limit(answer.text, max_chars)
+    paragraphs = _whole_paragraphs(whole)
+    return answer._replace(
+        text=text,
+        citations=_supported(answer.citations, paragraphs),
+        verified_results=_supported(answer.verified_results, paragraphs),
+    )
+
+
+def _cut_to_limit(text: str, limit: int) -> tuple[str, str]:
+    """Return the text cut to ``limit`` characters, and the part of it that has whole paragraphs.
+
+    A text within the limit is unchanged. A longer text is cut at the last paragraph break that
+    leaves room for the notice, and the notice is its own paragraph. When not even the first
+    paragraph fits, the cut is hard, and no part of the result counts as a whole paragraph. A hard
+    cut ends in a part of a paragraph, and that part must never match a shorter quote. The
+    notice is never part of the second value.
+    """
+    if len(text) <= limit:
+        return text, text
+    room = limit - len(_TRUNCATION_CUT)
+    whole_end = 0
+    for paragraph_break in _PARAGRAPH_BREAK.finditer(text):
+        end = paragraph_break.start()
+        while end > 0 and text[end - 1].isspace():
+            end -= 1
+        if end > room:
+            break
+        whole_end = end
+    if whole_end == 0:
+        return text[:room].rstrip() + _TRUNCATION_CUT, ""
+    return text[:whole_end] + _TRUNCATION_CUT, text[:whole_end]
+
+
+def _whole_paragraphs(text: str) -> set[str]:
+    """Return the paragraphs of a text, split and trimmed as the caller of the server reads them."""
+    return {paragraph.strip() for paragraph in _PARAGRAPH_BREAK.split(text)}
+
+
+def _supported(candidates: Sequence[_Evidence], paragraphs: set[str]) -> tuple[_Evidence, ...]:
+    """Return the first distinct candidates that fit the caller's limits and quote a paragraph."""
+    supported = {
+        item: None
+        for item in candidates
+        if item.quote in paragraphs
+        and 0 < len(item.quote) <= _MAX_QUOTE_CHARS
+        and 0 < len(item.source) <= _MAX_SOURCE_CHARS
+    }
+    return tuple(supported)[:_MAX_EVIDENCE]
+
+
+def _verified_candidates(turns: Sequence[Any]) -> tuple[_Evidence, ...]:
+    """Return the facts that the successful, trusted measure calls of the turns list.
+
+    Only a ``call_measure`` result that has no error and carries the trusted tag counts. An item
+    that is not a mapping with a string ``quote`` and a string ``source`` is skipped.
+    """
+    found: list[_Evidence] = []
+    for turn in turns:
+        for content in turn.contents:
+            extra = getattr(content, "extra", None) or {}
+            if (
+                getattr(getattr(content, "request", None), "name", None) != _MEASURE_TOOL
+                or getattr(content, "error", None) is not None
+                or extra.get(_TAG_EXTRA_KEY) != _TRUSTED_TAG
+            ):
+                continue
+            listed = extra.get(_VERIFIED_RESULTS_KEY)
+            if not isinstance(listed, list):
+                continue
+            for item in listed:
+                if not isinstance(item, dict):
+                    continue
+                quote, source = item.get("quote"), item.get("source")
+                if isinstance(quote, str) and isinstance(source, str):
+                    found.append(_Evidence(quote, source))
+    return tuple(found)
+
+
+_CitationSpan = tuple[int, int, str]
+
+
+def _checked_citations(turns: Sequence[Any], raw: str) -> tuple[str, list[_CitationSpan]]:
+    """Return the label of one exchange, and the citations in its answer that verified.
 
     The turns are the ones the exchange added, read after its stream ends. A B tag on a tool result
-    makes the answer Cited when its citations verify, and Untrusted otherwise. An A tag alone makes
-    the answer Trusted. The answer text matters only through its citations, and those are checked
-    against the documents that the exchange retrieved.
+    makes the answer Cited when every citation verifies, and Untrusted otherwise. An A tag alone
+    makes the answer Trusted. The answer text matters only through its citations, and those are
+    checked against the documents that the exchange retrieved.
+
+    Each citation is a start position, an end position, and the matched wording of its source.
+    The list is empty unless the label is Cited.
     """
     tags = _tool_tags(turns)
-    if _CITATION_TAG in tags:
-        return _CITED if _cites_retrieved_context(turns, raw) else _UNTRUSTED
-    return _TRUSTED if _TRUSTED_TAG in tags else _UNTRUSTED
+    if _CITATION_TAG not in tags:
+        return (_TRUSTED if _TRUSTED_TAG in tags else _UNTRUSTED), []
+    documents = _retrieved_texts(turns)
+    matches: list[_CitationSpan] = []
+    for start, end, quote in _citation_spans(raw):
+        matched = _matched_source(quote, documents)
+        if matched is None:
+            return _UNTRUSTED, []
+        matches.append((start, end, matched))
+    return (_CITED, matches) if matches else (_UNTRUSTED, [])
 
 
-def _cites_retrieved_context(turns: Sequence[Any], raw: str) -> bool:
-    """Return whether the answer has citations and each one quotes a retrieved document.
-
-    A citation is an aside whose body opens with Commons' title row. Its quote is the one run of
-    blockquote lines. A malformed citation, or a quote that no retrieved document contains, fails
-    the check, so one bad citation makes the answer not Cited.
-    """
-    quotes = _citation_quotes(raw)
-    retrieved = _retrieved_texts(turns)
-    return bool(quotes) and all(_is_retrieved(quote, retrieved) for quote in quotes)
-
-
-def _citation_quotes(raw: str) -> list[str | None]:
-    """Return the quote of each citation aside in the answer. None marks a malformed citation."""
-    bodies = (_aside_body(raw[start:end]) for start, end in _asides(raw))
-    return [_quote_of(body) for body in bodies if body.startswith(_CITATION_TITLE)]
+def _citation_spans(raw: str) -> list[tuple[int, int, str | None]]:
+    """Return citation locations and quotes. A malformed citation has the quote None."""
+    return [
+        (start, end, _quote_of(body))
+        for start, end in _asides(raw)
+        if (body := _aside_body(raw[start:end])).startswith(_CITATION_TITLE)
+    ]
 
 
 def _aside_body(aside: str) -> str:
@@ -700,12 +853,20 @@ def _quote_of(body: str) -> str | None:
 
 
 def _retrieved_texts(turns: Sequence[Any]) -> list[str]:
-    """Return the normalized output of each successful retrieval call in the turns."""
+    """Return the cleaned text of each successful retrieval call in the turns.
+
+    The text is the ``commons_context_text`` of the result. The result's own value is not used,
+    because Commons ends it with an instruction to the model, which is not retrieved context.
+    A result without the key, or with a value that is not a string, is no evidence.
+    """
     texts: list[str] = []
     for turn in turns:
         for content in turn.contents:
-            if _is_retrieval_result(content):
-                texts.append(_normalize(content.value))
+            if not _is_retrieval_result(content):
+                continue
+            document = (getattr(content, "extra", None) or {}).get(_CONTEXT_TEXT_KEY)
+            if isinstance(document, str):
+                texts.append(_clean(document))
     return texts
 
 
@@ -715,22 +876,30 @@ def _is_retrieval_result(content: Any) -> bool:
     return (
         getattr(request, "name", None) == _RETRIEVAL_TOOL
         and getattr(content, "error", None) is None
-        and isinstance(getattr(content, "value", None), str)
     )
 
 
-def _is_retrieved(quote: str | None, retrieved: Sequence[str]) -> bool:
-    """Return whether a quote, normalized as Commons normalizes it, appears in a retrieved text."""
+def _matched_source(quote: str | None, documents: Sequence[str]) -> str | None:
+    """Return the wording of the first document that holds the quote, or None.
+
+    Commons folds quotes and dashes before it compares a quote with its source, so the match
+    folds them too. The result is the source's wording, not the model's.
+    """
     if quote is None:
-        return False
-    needle = _normalize(quote)
-    return len(needle) >= _MIN_QUOTE_LENGTH and any(needle in text for text in retrieved)
+        return None
+    needle = _clean(quote).translate(_FOLDS)
+    if len(needle) < _MIN_QUOTE_LENGTH:
+        return None
+    for document in documents:
+        offset = document.translate(_FOLDS).find(needle)
+        if offset >= 0:
+            return document[offset : offset + len(needle)]
+    return None
 
 
-def _normalize(text: str) -> str:
-    """Fold a text the way Commons folds a quote and its source before they are compared."""
-    text = _EMPHASIS.sub("", text).translate(_FOLDS)
-    return _WHITESPACE.sub(" ", text).strip()
+def _clean(text: str) -> str:
+    """Remove emphasis marks and make each run of white space one space."""
+    return _WHITESPACE.sub(" ", _EMPHASIS.sub(r"\2", text)).strip()
 
 
 def _tool_tags(turns: Sequence[Any]) -> set[str]:
@@ -752,21 +921,26 @@ def _badge_html(label: str) -> str:
     return f'<shiny-aside label="{label}">{_BADGES[label]} {_BADGE_INFO}</shiny-aside>'
 
 
-def _visible_text(raw: str) -> str:
-    """Return the answer's text without its asides, its Commons tags, or its extra blank lines."""
-    text = _COMMONS_TAGS.sub("", _ASIDE_CLOSE.sub("", _outside_asides(raw)))
-    return _BLANK_LINE.sub("\n\n", text).strip()
+def _visible_text(raw: str, citations: Sequence[_CitationSpan] = ()) -> str:
+    """Return the answer's prose and its verified quotes, in order, with no model-written asides.
 
-
-def _outside_asides(raw: str) -> str:
-    """Return the text that lies outside every aside."""
+    Each verified citation becomes a paragraph that holds the quote of its source. Every other
+    aside, and every Commons tag, is removed. Extra blank lines are collapsed.
+    """
+    quotes = {start: quote for start, _, quote in citations}
     kept: list[str] = []
     position = 0
     for start, end in _asides(raw):
-        kept.append(raw[position:start])
+        kept.append(_without_tags(raw[position:start]))
+        if start in quotes:
+            kept.extend(("\n\n", quotes[start], "\n\n"))
         position = end
-    kept.append(raw[position:])
-    return "".join(kept)
+    kept.append(_without_tags(raw[position:]))
+    return _BLANK_LINE.sub("\n\n", "".join(kept)).strip()
+
+
+def _without_tags(prose: str) -> str:
+    return _COMMONS_TAGS.sub("", _ASIDE_CLOSE.sub("", prose))
 
 
 def _asides(raw: str) -> Iterator[tuple[int, int]]:

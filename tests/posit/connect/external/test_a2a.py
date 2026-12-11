@@ -80,13 +80,33 @@ def _turn(*contents: Any) -> SimpleNamespace:
     return SimpleNamespace(contents=list(contents))
 
 
+_UNSET: Any = object()
+# The text that Commons appends to the first `search_context` result of a turn. It is an
+# instruction to the model, not a retrieved document.
+REMINDER = "Cite the context you used as a blockquote after your answer."
+
+
 def _result(
-    value: Any, tool: str = "search_context", error: Exception | None = None
+    value: Any,
+    tool: str = "search_context",
+    error: Exception | None = None,
+    extra: Any = _UNSET,
 ) -> SimpleNamespace:
-    """Return a tool result as the turn history holds it, with the name of the tool that made it."""
+    """Return a tool result as the turn history holds it, with the name of the tool that made it.
+
+    A ``search_context`` result carries its text under ``commons_context_text``, as the
+    application's tool writes it. Pass ``extra`` to set another mapping.
+    """
+    if extra is _UNSET:
+        extra = {"commons_context_text": value} if tool == "search_context" else None
     return SimpleNamespace(
-        value=value, error=error, extra=None, request=SimpleNamespace(name=tool)
+        value=value, error=error, extra=extra, request=SimpleNamespace(name=tool)
     )
+
+
+def _retrieval(text: str) -> SimpleNamespace:
+    """Return a ``search_context`` result as Commons builds it: its value ends with the reminder."""
+    return _result(f"{text}\n\n{REMINDER}", extra={"commons_context_text": text})
 
 
 def _exchange(*tags: Any) -> list[SimpleNamespace]:
@@ -107,6 +127,7 @@ def _citation(quote: str, reason: str = "The definition is in the docs.") -> str
 RETRIEVED_DOCS = (
     "Revenue is the sum of booked order amounts.\n\n---\n\nRefunds are excluded from revenue."
 )
+CITATION_SOURCE = "Retrieved Commons context"
 CITED_BODY = "This answer cites context from a trusted source that supports its approach."
 CITED_BADGE = f'<shiny-aside label="Cited">{CITED_BODY} {BADGE_INFO}</shiny-aside>'
 
@@ -795,9 +816,19 @@ def test_citation_is_cited_only_when_its_quote_is_in_a_retrieved_document(
     with TestClient(_app(Factory(chunks=(answer,), exchange_turns=(exchange,)))) as client:
         message = _send(client, "hi", "ctx-1").json()["result"]["message"]
 
-    badge = CITED_BADGE if label == "Cited" else UNTRUSTED_BADGE
-    assert message["parts"] == [{"text": "Fact."}, _badge_part(badge)]
-    assert message["metadata"] == {"commons": {"provenance": label}}
+    if label == "Untrusted":
+        assert message["parts"] == [{"text": "Fact."}, _badge_part(UNTRUSTED_BADGE)]
+        assert message["metadata"] == {"commons": {"provenance": "Untrusted"}}
+        return
+    quote = message["metadata"]["commons"]["citations"][0]["quote"]
+    assert quote
+    assert message["parts"] == [{"text": f"Fact.\n\n{quote}"}, _badge_part(CITED_BADGE)]
+    assert message["metadata"] == {
+        "commons": {
+            "provenance": "Cited",
+            "citations": [{"quote": quote, "source": CITATION_SOURCE}],
+        }
+    }
 
 
 def test_citation_is_not_cited_from_a_document_retrieved_in_an_earlier_message():
@@ -810,8 +841,10 @@ def test_citation_is_not_cited_from_a_document_retrieved_in_an_earlier_message()
         first = _send(client, "one", "ctx").json()["result"]["message"]
         second = _send(client, "two", "ctx").json()["result"]["message"]
 
-    assert first["metadata"] == {"commons": {"provenance": "Cited"}}
+    assert first["metadata"]["commons"]["provenance"] == "Cited"
+    assert first["metadata"]["commons"]["citations"]
     assert second["metadata"] == {"commons": {"provenance": "Untrusted"}}
+    assert second["parts"][0] == {"text": "Fact."}
 
 
 @pytest.mark.parametrize(
@@ -1377,7 +1410,7 @@ def test_stored_failed_tasks_are_bounded(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_cancel_is_not_supported():
-    executor = a2a._CommonsExecutor(a2a._Sessions(Factory(), 1))
+    executor = a2a._CommonsExecutor(a2a._Sessions(Factory(), 1), 100)
 
     with pytest.raises(UnsupportedOperationError):
         asyncio.run(executor.cancel(cast("Any", None), cast("Any", None)))
@@ -1415,3 +1448,393 @@ def test_import_without_dependency_raises_guard_message(blocked: str, message: s
 
     assert result.returncode != 0
     assert f"ImportError: {message}" in result.stderr
+
+
+# ---- Tool-result contract: citations and verified results -------------------------------------
+
+DOCUMENT_A = "Revenue is the sum of booked order amounts."
+DOCUMENT_B = "The current reporting period starts on Monday."
+
+
+def _reply_for(raw: str, exchange: Sequence[Any] = (), **app_kwargs: Any) -> dict[str, Any]:
+    """Send one message to an agent that streams ``raw`` and adds ``exchange``; return the reply."""
+    factory = Factory(chunks=(raw,), exchange_turns=(list(exchange),))
+    with TestClient(_app(factory, **app_kwargs)) as client:
+        return _send(client, "hi", "ctx").json()["result"]["message"]
+
+
+def _text_of(message: dict[str, Any]) -> str:
+    return message["parts"][0]["text"]
+
+
+def _measure(*candidates: Any, **overrides: Any) -> SimpleNamespace:
+    """Return a ``call_measure`` result that carries the trusted tag and the given candidates."""
+    extra = {"commons_tag": "A", "commons_verified_results": list(candidates)}
+    return _result(
+        "measure output", tool=overrides.pop("tool", "call_measure"), extra=extra, **overrides
+    )
+
+
+def _fact(quote: str, source: str = "github_queue_snapshot") -> dict[str, str]:
+    return {"quote": quote, "source": source}
+
+
+def test_two_context_quotes_keep_their_inline_order_and_get_one_fixed_source():
+    raw = "First." + _citation(DOCUMENT_A) + "Second." + _citation(DOCUMENT_B) + "Last."
+    exchange = [_tool_turn("B"), _turn(_retrieval(DOCUMENT_A + "\n\n---\n\n" + DOCUMENT_B))]
+
+    message = _reply_for(raw, exchange)
+
+    assert _text_of(message) == f"First.\n\n{DOCUMENT_A}\n\nSecond.\n\n{DOCUMENT_B}\n\nLast."
+    assert message["metadata"]["commons"]["citations"] == [
+        {"quote": DOCUMENT_A, "source": CITATION_SOURCE},
+        {"quote": DOCUMENT_B, "source": CITATION_SOURCE},
+    ]
+
+
+def test_cited_quote_keeps_the_punctuation_of_its_source_and_drops_markup():
+    document = "Use `github_queue_snapshot` for the team’s **inventory**."
+    exchange = [_tool_turn("B"), _turn(_retrieval(document))]
+
+    cited = _reply_for(_citation("Use github_queue_snapshot for the team's inventory."), exchange)
+    forged = _reply_for(_citation("Use githubqueuesnapshot for the team's inventory."), exchange)
+
+    quote = "Use github_queue_snapshot for the team’s inventory."
+    assert cited["metadata"]["commons"]["citations"] == [
+        {"quote": quote, "source": CITATION_SOURCE}
+    ]
+    assert _text_of(cited) == quote
+    assert forged["metadata"] == {"commons": {"provenance": "Untrusted"}}
+
+
+def test_a_quote_may_come_from_any_retrieval_result_of_the_turn():
+    exchange = [_tool_turn("B"), _turn(_retrieval(DOCUMENT_A), _retrieval(DOCUMENT_B))]
+
+    message = _reply_for(_citation(DOCUMENT_B), exchange)
+
+    assert message["metadata"]["commons"]["provenance"] == "Cited"
+
+
+def test_the_citation_reminder_is_not_retrieved_context():
+    exchange = [_tool_turn("B"), _turn(_retrieval(DOCUMENT_A))]
+
+    message = _reply_for(_citation(REMINDER), exchange)
+
+    assert message["metadata"] == {"commons": {"provenance": "Untrusted"}}
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param(None, id="no-extra"),
+        pytest.param({}, id="no-context-text-key"),
+        pytest.param({"commons_context_text": 7}, id="context-text-not-a-string"),
+        pytest.param({"commons_context_text": [DOCUMENT_A]}, id="context-text-is-a-list"),
+    ],
+)
+def test_a_retrieval_result_without_context_text_is_not_evidence(extra: Any):
+    result = _result(f"{DOCUMENT_A}\n\n{REMINDER}", extra=extra)
+
+    message = _reply_for(_citation(DOCUMENT_A), [_tool_turn("B"), _turn(result)])
+
+    assert message["metadata"] == {"commons": {"provenance": "Untrusted"}}
+
+
+def test_repeated_citation_of_one_quote_is_listed_once():
+    raw = "One." + _citation(DOCUMENT_A) + "Two." + _citation(DOCUMENT_A)
+
+    message = _reply_for(raw, [_tool_turn("B"), _turn(_retrieval(DOCUMENT_A))])
+
+    assert message["metadata"]["commons"]["citations"] == [
+        {"quote": DOCUMENT_A, "source": CITATION_SOURCE}
+    ]
+    assert _text_of(message) == f"One.\n\n{DOCUMENT_A}\n\nTwo.\n\n{DOCUMENT_A}"
+
+
+def test_at_most_eight_citations_are_listed():
+    quotes = [f"Definition number {number} is in the context." for number in range(9)]
+    raw = "".join(_citation(quote) for quote in quotes)
+
+    message = _reply_for(raw, [_tool_turn("B"), _turn(_retrieval("\n\n".join(quotes)))])
+
+    listed = [entry["quote"] for entry in message["metadata"]["commons"]["citations"]]
+    assert listed == quotes[:8]
+
+
+@pytest.mark.parametrize(("length", "listed"), [(600, True), (601, False)])
+def test_a_citation_quote_longer_than_600_characters_is_not_listed(length: int, listed: bool):
+    quote = "q" * length
+    message = _reply_for(_citation(quote), [_tool_turn("B"), _turn(_retrieval(quote))])
+
+    commons = message["metadata"]["commons"]
+    assert commons["provenance"] == "Cited"
+    assert ("citations" in commons) is listed
+
+
+def test_verified_results_are_listed_with_their_source():
+    quote = "At noon UTC, 27 pull requests were open."
+    raw = f"Queue size\n\n{quote}\n\nMy interpretation."
+
+    message = _reply_for(raw, [_turn(_measure(_fact(quote)))])
+
+    assert message["metadata"] == {
+        "commons": {"provenance": "Trusted", "verifiedResults": [_fact(quote)]}
+    }
+    assert _text_of(message) == raw
+
+
+QUOTE = "At noon UTC, 27 pull requests were open."
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        pytest.param(_measure(_fact(QUOTE), tool="search_context"), id="not-the-measure-tool"),
+        pytest.param(_measure(_fact(QUOTE), error=ValueError("failed")), id="failed-call"),
+        pytest.param(
+            _result("x", tool="call_measure", extra={"commons_verified_results": [_fact(QUOTE)]}),
+            id="no-trusted-tag",
+        ),
+        pytest.param(
+            _result(
+                "x",
+                tool="call_measure",
+                extra={"commons_tag": "B", "commons_verified_results": [_fact(QUOTE)]},
+            ),
+            id="citation-tag-only",
+        ),
+        pytest.param(
+            _result("x", tool="call_measure", extra={"commons_tag": "A"}), id="no-candidates"
+        ),
+        pytest.param(
+            _result(
+                "x",
+                tool="call_measure",
+                extra={"commons_tag": "A", "commons_verified_results": _fact(QUOTE)},
+            ),
+            id="candidates-not-a-list",
+        ),
+        pytest.param(_measure("not a dict"), id="candidate-not-a-dict"),
+        pytest.param(_measure({"quote": QUOTE}), id="no-source"),
+        pytest.param(_measure({"source": "s"}), id="no-quote"),
+        pytest.param(_measure(_fact(7)), id="quote-not-a-string"),  # type: ignore[arg-type]
+        pytest.param(_measure(_fact(QUOTE, 7)), id="source-not-a-string"),  # type: ignore[arg-type]
+        pytest.param(_measure(_fact("")), id="empty-quote"),
+        pytest.param(_measure(_fact(QUOTE, "")), id="empty-source"),
+        pytest.param(_measure(_fact("q" * 601)), id="quote-over-600"),
+        pytest.param(_measure(_fact(QUOTE, "s" * 201)), id="source-over-200"),
+        pytest.param(_measure(_fact("27 pull requests")), id="quote-is-part-of-a-paragraph"),
+    ],
+)
+def test_a_verified_result_needs_a_trusted_measure_call_and_a_complete_fact(result: Any):
+    raw = f"Queue size\n\n{QUOTE}\n\nMy interpretation. {'q' * 601}"
+
+    message = _reply_for(raw, [_turn(result)])
+
+    assert "verifiedResults" not in message["metadata"]["commons"]
+
+
+@pytest.mark.parametrize(
+    ("quote", "source"),
+    [("q" * 600, "s" * 200), ("q" * 600, "s"), ("q", "s" * 200), ("q", "s")],
+)
+def test_verified_result_limits_include_600_quote_and_200_source_characters(
+    quote: str, source: str
+):
+    message = _reply_for(f"Fact\n\n{quote}", [_turn(_measure(_fact(quote, source)))])
+
+    assert message["metadata"]["commons"]["verifiedResults"] == [_fact(quote, source)]
+
+
+def test_at_most_eight_distinct_verified_results_are_listed():
+    facts = [_fact(f"Fact number {number}.") for number in range(9)]
+    raw = "\n\n".join(fact["quote"] for fact in facts)
+
+    message = _reply_for(raw, [_turn(_measure(*facts, facts[0]))])
+
+    assert message["metadata"]["commons"]["verifiedResults"] == facts[:8]
+
+
+def test_verified_results_come_only_from_the_current_message():
+    factory = Factory(
+        chunks=(QUOTE,), exchange_turns=([_turn(_measure(_fact(QUOTE)))], [_tool_turn("A")])
+    )
+    with TestClient(_app(factory)) as client:
+        first = _send(client, "one", "ctx").json()["result"]["message"]
+        second = _send(client, "two", "ctx").json()["result"]["message"]
+
+    assert first["metadata"]["commons"]["verifiedResults"] == [_fact(QUOTE)]
+    assert "verifiedResults" not in second["metadata"]["commons"]
+
+
+# ---- Reply size cap ---------------------------------------------------------------------------
+
+NOTICE = "[The server cut this reply because it was too long.]"
+CUT = f"\n\n{NOTICE}"
+
+
+def test_reply_of_exactly_20000_characters_is_unchanged():
+    raw = "a" * 20_000
+
+    message = _reply_for(raw)
+
+    assert _text_of(message) == raw
+
+
+def test_reply_of_20001_characters_is_cut_so_that_body_and_notice_total_20000():
+    message = _reply_for("a" * 20_001)
+
+    assert _text_of(message) == "a" * (20_000 - len(CUT)) + CUT
+    assert len(_text_of(message)) == 20_000
+
+
+def test_the_limit_counts_code_points_not_utf16_units_or_bytes():
+    unchanged = _reply_for("😀" * 20_000)
+    cut = _reply_for("😀" * 20_001)
+
+    assert _text_of(unchanged) == "😀" * 20_000
+    assert _text_of(cut) == "😀" * (20_000 - len(CUT)) + CUT
+
+
+def test_the_limit_is_set_by_max_reply_chars():
+    message = _reply_for("a" * 101, max_reply_chars=100)
+    exact = _reply_for("a" * 100, max_reply_chars=100)
+
+    assert _text_of(message) == "a" * (100 - len(CUT)) + CUT
+    assert _text_of(exact) == "a" * 100
+
+
+PARAGRAPHS = ["a" * 60, "b" * 60, "c" * 60]
+
+
+@pytest.mark.parametrize(
+    ("room", "kept"),
+    [
+        pytest.param(122, "a" * 60 + "\n\n" + "b" * 60, id="two-paragraphs-fit-exactly"),
+        pytest.param(121, "a" * 60, id="second-paragraph-is-one-character-too-long"),
+        pytest.param(60, "a" * 60, id="first-paragraph-fits-exactly"),
+        pytest.param(59, "a" * 59, id="no-paragraph-fits-so-the-cut-is-hard"),
+    ],
+)
+def test_cut_keeps_whole_paragraphs_and_a_hard_cut_only_when_none_fits(room: int, kept: str):
+    message = _reply_for("\n\n".join(PARAGRAPHS), max_reply_chars=room + len(CUT))
+
+    assert _text_of(message) == kept + CUT
+
+
+def test_text_that_fits_after_the_cut_point_is_not_cut():
+    full = "\n\n".join(PARAGRAPHS)
+
+    message = _reply_for(full, max_reply_chars=len(full))
+
+    assert _text_of(message) == full
+
+
+def test_cut_keeps_the_label_and_the_badge_part():
+    message = _reply_for("a" * 500, [_exchange("A")[0]], max_reply_chars=200)
+
+    assert message["parts"] == [{"text": "a" * (200 - len(CUT)) + CUT}, _badge_part(TRUSTED_BADGE)]
+    assert message["metadata"] == {"commons": {"provenance": "Trusted"}}
+
+
+def test_cut_drops_citations_and_verified_results_that_left_the_text():
+    cited = "Revenue is the sum of booked order amounts."
+    raw = "Intro." + _citation(cited) + "Between." + _citation(DOCUMENT_B) + "End."
+    exchange = [
+        _tool_turn("B"),
+        _turn(_retrieval(f"{cited}\n\n{DOCUMENT_B}")),
+        _turn(_measure(_fact("Intro."), _fact("Between."))),
+    ]
+    kept = f"Intro.\n\n{cited}"
+
+    message = _reply_for(raw, exchange, max_reply_chars=len(kept) + len(CUT))
+
+    assert _text_of(message) == kept + CUT
+    assert message["metadata"]["commons"] == {
+        "provenance": "Cited",
+        "citations": [{"quote": cited, "source": CITATION_SOURCE}],
+        "verifiedResults": [_fact("Intro.")],
+    }
+
+
+def test_a_partial_paragraph_never_matches_a_shorter_quote():
+    # The first paragraph starts with the quote. A hard cut keeps exactly the quote as its
+    # last line, and the real citation of the quote falls in the removed part.
+    raw = f"{DOCUMENT_A} {'x' * 200}" + _citation(DOCUMENT_A)
+    exchange = [
+        _tool_turn("B"),
+        _turn(_retrieval(DOCUMENT_A)),
+        _turn(_measure(_fact(DOCUMENT_A))),
+    ]
+
+    message = _reply_for(raw, exchange, max_reply_chars=len(DOCUMENT_A) + len(CUT))
+
+    assert _text_of(message) == DOCUMENT_A + CUT
+    assert message["metadata"] == {"commons": {"provenance": "Cited"}}
+
+
+def test_the_notice_paragraph_never_matches_a_quote():
+    raw = "a" * 200 + _citation(DOCUMENT_A)
+    exchange = [_tool_turn("B"), _turn(_retrieval(DOCUMENT_A)), _turn(_measure(_fact(NOTICE)))]
+
+    message = _reply_for(raw, exchange, max_reply_chars=100)
+
+    assert _text_of(message).endswith(NOTICE)
+    assert "verifiedResults" not in message["metadata"]["commons"]
+
+
+def test_smallest_limit_that_holds_the_notice_and_one_character_is_accepted():
+    smallest = len(CUT) + 1
+
+    with pytest.raises(ValueError, match="max_reply_chars"):
+        _app(Factory(), max_reply_chars=smallest - 1)
+    message = _reply_for("ab" * smallest, max_reply_chars=smallest)
+
+    assert _text_of(message) == "a" + CUT
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+def test_max_reply_chars_below_the_smallest_limit_is_rejected(limit: int):
+    with pytest.raises(ValueError, match="max_reply_chars"):
+        _app(Factory(), max_reply_chars=limit)
+
+
+def test_a_quote_matches_a_paragraph_without_its_surrounding_spaces():
+    raw = f"Queue size \n\n  {QUOTE}  \n\nMy interpretation."
+
+    message = _reply_for(raw, [_turn(_measure(_fact(QUOTE)))])
+
+    assert message["metadata"]["commons"]["verifiedResults"] == [_fact(QUOTE)]
+
+
+def test_spaces_before_a_paragraph_break_do_not_count_against_the_limit():
+    raw = "a" * 20 + "   \n\n" + "b" * 100
+    exchange = [_turn(_measure(_fact("a" * 20)))]
+
+    message = _reply_for(raw, exchange, max_reply_chars=20 + len(CUT))
+
+    assert _text_of(message) == "a" * 20 + CUT
+    # The paragraph is whole, so a hard cut did not make it.
+    assert message["metadata"]["commons"]["verifiedResults"] == [_fact("a" * 20)]
+
+
+@pytest.mark.parametrize("opener", ["*a ", "_a ", "`a ", "**a "])
+def test_a_quote_with_many_unclosed_emphasis_marks_is_cleaned_quickly(opener: str):
+    quote = opener * 20_000
+    exchange = [_tool_turn("B"), _turn(_retrieval(DOCUMENT_A))]
+
+    started = time.perf_counter()
+    message = _reply_for(_citation(quote), exchange)
+    elapsed = time.perf_counter() - started
+
+    assert elapsed < 1.0
+    assert message["metadata"] == {"commons": {"provenance": "Untrusted"}}
+
+
+@pytest.mark.parametrize(("length", "label"), [(300, "Cited"), (301, "Untrusted")])
+def test_only_emphasis_of_at_most_300_characters_is_removed(length: int, label: str):
+    exchange = [_tool_turn("B"), _turn(_retrieval(f"Revenue is *{'x' * length}* today."))]
+
+    message = _reply_for(_citation(f"Revenue is {'x' * length} today."), exchange)
+
+    assert message["metadata"]["commons"]["provenance"] == label
