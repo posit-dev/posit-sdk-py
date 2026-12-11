@@ -182,3 +182,23 @@ New: `content.schedule` is a sequence holding zero or one schedules, so it can b
 Removed: `content.schedule.delete()` did nothing when the content was unscheduled and ignored a schedule that had already been removed. The loop above keeps the first behaviour; `schedule.destroy()` raises if the schedule is already gone.
 
 `Schedule` and `Schedules` are now types that describe a schedule and the schedule of a variant. They can be used in type hints but cannot be constructed. `Schedules.app_id` and `Schedules.variant_id` are removed; read `app_id` and `variant_id` from the schedule itself.
+
+## Variants
+
+Variants are not handed out by a public property; they are what `content.render()` and `content.schedule` work through. This section matters only if you imported `posit.connect.variants` or reached a variant another way.
+
+| Before | After |
+|---|---|
+| `variants.find()` | `variants`, or `variants.fetch()` |
+| `Variants(ctx, content_guid)` | removed; `Variants` cannot be constructed |
+| `Variant(ctx, **fields)` | removed; `Variant` cannot be constructed |
+| `variants.content_guid` | removed |
+| `variant.id`, `variant.is_default` | `variant["id"]`, `variant["is_default"]` |
+
+Unchanged: `variant.render()`, which still returns a task, `variant.schedules` and `variant.send_mail(to)`. `content.render()` and `content.schedule` behave as before.
+
+New: the variants of a content item are a sequence, so they can be iterated, indexed and measured. The sequence also has `find(uid)` and `find_by(**conditions)`. `find` looks a variant up by its identifier on the whole server, so it can return the variant of another content item.
+
+Connect has no endpoint this SDK uses to create, update or destroy a variant, so the sequence has no `create` and a variant has no `update` or `destroy`.
+
+`Variant` and `Variants` are now types that describe a variant and the variants of a content item. They can be used in type hints but cannot be constructed.
