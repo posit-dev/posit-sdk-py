@@ -11,6 +11,76 @@ Routes
 ``POST /a2a/jsonrpc``
     The JSON-RPC endpoint. The ``SendMessage`` method starts an agent turn.
 
+Tool results
+------------
+The server reads three keys in the ``extra`` mapping of the tool results that a turn added. This
+list is the whole contract. A result that lacks a key is not an error. The server then treats the
+result as if it carried no evidence.
+
+``commons_tag``
+    A ``str``: ``"A"`` or ``"B"``. ``"A"`` means that the result comes from a trusted calculation.
+    ``"B"`` means that the answer must cite its source. Commons writes this key: ``call_measure``
+    writes ``"A"``, and ``run_sql`` and ``run_python`` write ``"B"``. An application tool can write
+    it too. The server ignores any other value.
+``commons_context_text``
+    A ``str``. The text of the documents that a successful ``search_context`` call retrieved,
+    without any instruction. A citation counts only when its quote is in this text of a result from
+    the same turn. The application's ``search_context`` tool writes this key. Commons does not
+    write it, because Commons ends the value of the result with an instruction to the model. The
+    server does not read the value of the result, so a quote of that instruction cannot verify a
+    citation. A result without this key is not evidence.
+``commons_verified_results``
+    A ``list`` of mappings, each with a ``quote`` and a ``source`` (both ``str``). The facts that a
+    successful ``call_measure`` call computed. The result must also carry ``commons_tag`` ``"A"``.
+    The measure writes this key in the ``extra`` of the ``ContentToolResult`` that it returns, and
+    Commons keeps it. The server lists a fact in the reply only when its quote is a whole
+    paragraph of the reply text.
+
+For example, an application wraps ``search_context`` to write its key:
+
+```python
+def search_context(query: str) -> ContentToolResult:
+    result = commons_search_context(query=query)
+    if result.error is None:
+        result.extra = {**(result.extra or {}), "commons_context_text": retrieved_text(result)}
+    return result
+```
+
+Tracing
+-------
+The server does not install an OpenTelemetry tracer provider. The application owns that choice,
+and a process can set a provider only once. `create_a2a_app` logs one warning when the process has
+no real provider, or when the ``opentelemetry`` package is not installed. In both cases the app
+still starts, and spans are not exported. To export spans, install ``opentelemetry-sdk`` and an
+exporter, and set a provider before you call `create_a2a_app`. Connect gives content an OTLP
+endpoint in ``OTEL_EXPORTER_OTLP_ENDPOINT`` when you turn on OpenTelemetry for the content item:
+
+```python
+import os
+
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+if os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"):
+    provider = TracerProvider()
+    provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
+    trace.set_tracer_provider(provider)
+```
+
+Trust model
+-----------
+The server trusts the ``Posit-Connect-User-Session-Token`` header. Connect deletes the header that
+a client sends. Then Connect adds its own token for each viewer that it confirms, by API key or by
+cookie. A viewer that Connect does not confirm gets no token, and the server answers that request
+with HTTP 401. The server has no shared anonymous session.
+
+The token is a JWT signed with HS256 and a secret that each Connect worker holds. The server
+cannot check the signature and does not try. It reads the ``sub`` claim. So the app must be
+reachable only through the Connect proxy. A client that can reach the app directly can send any
+token.
+
 Notes
 -----
 The APIs in this module are provided as a convenience and are subject to breaking changes.
@@ -251,7 +321,8 @@ def create_a2a_app(
 
     A message with several text parts is one prompt. The parts are joined with newlines.
 
-    The label of an answer comes from the tool results of its turn, never from its text.
+    The label of an answer comes from the tool results of its turn, never from its text. See
+    "Tool results" in the module documentation for the keys that the server reads.
 
     - A turn whose data tool ran and tagged its result as trusted is labelled Trusted.
     - A turn whose tool tagged its result as citing context is labelled Cited when every citation
@@ -263,12 +334,28 @@ def create_a2a_app(
       tool failed.
 
     Citation asides in the answer are checked against the retrieved documents. Other asides never
-    set the label. The server removes every aside from the text, so the text part has none.
+    set the label. The server removes every aside from the text. It replaces each verified citation
+    with a paragraph that holds the quote, in the wording of the source.
 
     The reply has a second part after its text. The part is the badge for the reply's label: HTML
     with media type ``text/html``, and metadata that sets ``commons.kind`` to
     ``provenance-badge``. The server builds the badge from its own table, so the badge has no icon
     and no external URL.
+
+    The metadata of the reply has the label in ``commons.provenance``. It can also have
+    ``commons.citations`` and ``commons.verifiedResults``, each a list of at most 8 entries with a
+    ``quote`` and a ``source``. An entry stays only when its quote is a whole paragraph of the reply
+    text. The paragraph rule is the one that Posit Assistant uses: the text is split at each blank
+    line, and each paragraph is trimmed. A quote has at most 600 characters, and a source has at
+    most 200. With these limits the metadata cannot make a reply larger than 1 MiB, which Posit
+    Assistant refuses, as long as ``max_reply_chars`` is at most 20,000.
+
+    The text of a reply has at most ``max_reply_chars`` characters, with the cut notice. A longer
+    text is cut at the last paragraph break that leaves room for the notice. The notice is its own
+    paragraph. If not even the first paragraph fits, the cut is hard, in the middle of a paragraph.
+    Citations and verified results that the cut removed are not listed, and a part of a paragraph
+    that a hard cut leaves never counts as a quote. The label and the badge part are not in the
+    text, so a cut does not change them.
 
     A turn that fails is stored as a failed task. The task is visible only to the visitor who sent
     the message. The store keeps the most recent 1000 saved tasks and deletes older ones.
