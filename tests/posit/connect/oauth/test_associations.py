@@ -1,23 +1,31 @@
-from unittest import mock
-
 import responses
+from responses import matchers
 
 from posit.connect.client import Client
-from posit.connect.oauth.associations import Association
 
-from ..api import load_mock, load_mock_list
+from ..api import load_mock
 
 
 class TestAssociationAttributes:
     @classmethod
     def setup_class(cls):
         guid = "22644575-a27b-4118-ad06-e24459b05126"
-        fake_items = load_mock_list(f"v1/oauth/integrations/{guid}/associations.json")
+        with responses.RequestsMock() as mocked:
+            mocked.get(
+                f"https://connect.example/__api__/v1/oauth/integrations/{guid}",
+                json=load_mock(f"v1/oauth/integrations/{guid}.json"),
+            )
+            mocked.get(
+                f"https://connect.example/__api__/v1/oauth/integrations/{guid}/associations",
+                json=load_mock(f"v1/oauth/integrations/{guid}/associations.json"),
+            )
 
-        assert len(fake_items) == 1
-        fake_item = fake_items[0]
+            c = Client("https://connect.example", "12345")
+            c._ctx.version = None
+            associations = c.oauth.integrations.find(guid).associations
 
-        cls.item = Association(mock.Mock(), **fake_item)
+            assert len(associations) == 1
+            cls.item = associations[0]
 
     def test_app_guid(self):
         assert self.item["app_guid"] == "f2f37341-e21d-3d80-c698-a935ad614066"
@@ -57,7 +65,7 @@ class TestIntegrationAssociationsFind:
         c = Client("https://connect.example", "12345")
         c._ctx.version = None
         # invoke
-        associations = c.oauth.integrations.get(guid).associations.find()
+        associations = c.oauth.integrations.find(guid).associations
 
         assert len(associations) == 1
         association = associations[0]
@@ -86,7 +94,7 @@ class TestContentAssociationsFind:
         c = Client("https://connect.example", "12345")
         c._ctx.version = None
         # invoke
-        associations = c.content.get(guid).oauth.associations.find()
+        associations = c.content.get(guid).oauth.associations
 
         # assert
         assert len(associations) == 2
@@ -190,7 +198,7 @@ class TestContentAssociationsDelete:
         c._ctx.version = None
 
         # invoke
-        c.content.get(guid).oauth.associations.delete()
+        c.content.get(guid).oauth.associations.destroy()
 
         # assert
         assert mock_put.call_count == 1
@@ -258,3 +266,29 @@ class TestContentAssociationsFindBy:
         # no match
         found = associations.find_by(name="Non-existent Integration")
         assert found is None
+
+
+class TestIntegrationAssociationsFindBy:
+    @responses.activate
+    def test(self):
+        guid = "22644575-a27b-4118-ad06-e24459b05126"
+
+        responses.get(
+            f"https://connect.example/__api__/v1/oauth/integrations/{guid}",
+            json=load_mock(f"v1/oauth/integrations/{guid}.json"),
+        )
+        mock_get_association = responses.get(
+            f"https://connect.example/__api__/v1/oauth/integrations/{guid}/associations",
+            json=load_mock(f"v1/oauth/integrations/{guid}/associations.json"),
+            match=[matchers.query_param_matcher({})],
+        )
+
+        c = Client("https://connect.example", "12345")
+        c._ctx.version = None
+        integration = c.oauth.integrations.find(guid)
+
+        found = integration.associations.find_by(name="^keycloak integration$")
+        assert found is not None
+        assert found["app_guid"] == "f2f37341-e21d-3d80-c698-a935ad614066"
+        assert integration.associations.find_by(integration_type="connect") is None
+        assert mock_get_association.call_count == 2

@@ -71,3 +71,51 @@ New: `client.vanities.find(content_guid)`, which finds the vanity of a content i
 Connect creates a vanity through its content item, so `client.vanities` has no `create`. Use `content.create_vanity()` or assign `content.vanity`.
 
 `Vanity` and `Vanities` are now types that describe a vanity and the vanities on a server. They can be used in type hints but cannot be constructed, and `Vanity.AfterDestroyCallback` and `Vanity.VanityAttributes` are removed.
+
+## OAuth
+
+### Integrations
+
+| Before | After |
+|---|---|
+| `client.oauth.integrations.find()` | `client.oauth.integrations`, or `client.oauth.integrations.fetch()` |
+| `client.oauth.integrations.get(guid)` | `client.oauth.integrations.find(guid)` |
+| `integration.delete()` | `integration.destroy()` |
+| `integration.update({"name": "new"})` | `integration.update(name="new")` |
+| `integration.associations.find()` | `integration.associations`, or `integration.associations.fetch()` |
+
+Unchanged: `client.oauth.integrations.create(...)`, `client.oauth.integrations.find_by(...)` with the same conditions as before (`integration_type`, `auth_type`, `name`, `description`, `guid`, `config`), and `integration.update(name=..., description=..., config=...)`.
+
+New: `integration.associations.find_by(...)`, with the same conditions as on a content item's associations.
+
+Removed: passing a mapping to `integration.update`; pass the fields by name. Passing the identifier by name (`get(guid=...)`); pass it positionally.
+
+### Sessions
+
+| Before | After |
+|---|---|
+| `client.oauth.sessions.find()` | `client.oauth.sessions`, or `client.oauth.sessions.fetch()` |
+| `client.oauth.sessions.find(all=True)` | `client.oauth.sessions.fetch(all=True)` |
+| `client.oauth.sessions.get(guid)` | `client.oauth.sessions.find(guid)` |
+| `session.delete()` | `session.destroy()` |
+
+New: `client.oauth.sessions.find_by(**conditions)`.
+
+Removed: passing the identifier by name (`get(guid=...)`); pass it positionally.
+
+### Associations of a content item
+
+| Before | After |
+|---|---|
+| `content.oauth.associations.find()` | `content.oauth.associations`, or `content.oauth.associations.fetch()` |
+| `content.oauth.associations.delete()` | `content.oauth.associations.destroy()` |
+
+Unchanged: `content.oauth.associations.find_by(...)` and `content.oauth.associations.update(guid)` or `update([guid, ...])`.
+
+Connect has no endpoint for a single association, so an association has no `update` or `destroy` of its own. `update` and `destroy` on the sequence act on all of a content item's associations at once.
+
+### Everything else
+
+Credential exchange is unchanged: `client.oauth.get_credentials(...)`, `client.oauth.get_content_credentials(...)`, `client.oauth.has_content_credentials()` and `client.with_user_session_token(...)`.
+
+`Integration`, `Integrations`, `Session`, `Sessions`, `Association`, `IntegrationAssociations` and `ContentItemAssociations` are now types that describe the resources and their sequences. They can be used in type hints but cannot be constructed. Read their fields by key (`session["oauth_integration_guid"]`), not as attributes.
