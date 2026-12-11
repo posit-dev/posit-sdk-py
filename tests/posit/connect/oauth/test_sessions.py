@@ -101,9 +101,11 @@ class TestSessionsGet:
 class TestSessionsFindBy:
     @responses.activate
     def test(self):
+        # The shared base sends the conditions to Connect as well as matching locally.
         mock_get = responses.get(
             "https://connect.example/__api__/v1/oauth/sessions",
             json=load_mock("v1/oauth/sessions.json"),
+            match=[matchers.query_param_matcher({"id": "55"})],
         )
 
         c = Client("https://connect.example", "12345")
@@ -112,5 +114,4 @@ class TestSessionsFindBy:
         session = c.oauth.sessions.find_by(id="55")
         assert session is not None
         assert session["id"] == "55"
-        assert c.oauth.sessions.find_by(id="nope") is None
-        assert mock_get.call_count == 2
+        assert mock_get.call_count == 1

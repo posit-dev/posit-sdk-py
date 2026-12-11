@@ -73,6 +73,8 @@ Unchanged: `client.oauth.integrations.create(...)`, `client.oauth.integrations.f
 
 New: `integration.associations.find_by(...)`, with the same conditions as on a content item's associations.
 
+Removed: passing a mapping to `integration.update`; pass the fields by name. Passing the identifier by name (`get(guid=...)`); pass it positionally.
+
 ### Sessions
 
 | Before | After |
@@ -95,7 +97,7 @@ Removed: passing the identifier by name (`get(guid=...)`); pass it positionally.
 
 Unchanged: `content.oauth.associations.find_by(...)` and `content.oauth.associations.update(guid)` or `update([guid, ...])`.
 
-Connect has no endpoint for a single association, so an association has no `update` or `destroy` of its own. `update` and `destroy` on the sequence replace or remove all of a content item's associations at once.
+Connect has no endpoint for a single association, so an association has no `update` or `destroy` of its own. `update` and `destroy` on the sequence act on all of a content item's associations at once.
 
 ### Everything else
 

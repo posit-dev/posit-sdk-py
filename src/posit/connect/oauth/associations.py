@@ -117,7 +117,7 @@ class ContentItemAssociations(ResourceSequence[Association], Protocol):
         ...
 
     def destroy(self) -> None:
-        """Remove every association from the content item."""
+        """Destroy every association of the content item."""
         ...
 
 

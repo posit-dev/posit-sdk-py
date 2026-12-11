@@ -71,5 +71,9 @@ class Sessions(ResourceSequence[Session], Protocol):
         ...
 
 
+class _Session(_Destroyable, Session):
+    pass
+
+
 class _Sessions(_ResourceSequence, Sessions):
-    _resource_class = _Destroyable
+    _resource_class = _Session

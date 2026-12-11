@@ -38,7 +38,14 @@ class Integration(Resource, Protocol):
         """
         ...
 
-    def update(self, **attributes: Any) -> None:
+    def update(
+        self,
+        *,
+        name: str = ...,
+        description: str = ...,
+        config: dict = ...,
+        **attributes: Any,
+    ) -> None:
         """Update the OAuth integration.
 
         Parameters
@@ -54,7 +61,15 @@ class Integration(Resource, Protocol):
 class Integrations(ResourceSequence[Integration], Protocol):
     """The OAuth integrations on a server."""
 
-    def create(self, **attributes: Any) -> Integration:
+    def create(
+        self,
+        *,
+        name: str,
+        template: str,
+        config: dict,
+        description: Optional[str] = ...,
+        **attributes: Any,
+    ) -> Integration:
         """Create an OAuth integration.
 
         Parameters
