@@ -144,7 +144,7 @@ class SystemRuntimeCache(Active):
         task_id = response.json().get("task_id")
         if not task_id:
             return None
-        task = self._ctx.client.tasks.get(task_id)
+        task = self._ctx.client.tasks.find(task_id)
         return task
 
 

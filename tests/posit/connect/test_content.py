@@ -447,7 +447,8 @@ class TestRender:
         task = content.render()
 
         # assert
-        assert task is not None
+        assert task["id"] == "jXhOhdm5OOSkGhJw"
+        assert task.is_finished
         assert get_content.call_count == 1
         assert patch_content.call_count == 1
         assert get_variants.call_count == 1

@@ -2,7 +2,6 @@ import responses
 
 from posit.connect.client import Client
 from posit.connect.system import SystemRuntimeCache
-from posit.connect.tasks import Task
 
 from .api import load_mock_dict
 
@@ -33,17 +32,20 @@ class TestSystemCacheRuntime:
         for runtime in runtimes:
             assert isinstance(runtime, SystemRuntimeCache)
             task = runtime.destroy()
-            assert isinstance(task, Task)
+            assert task is not None
+            assert task["task_id"] == "12345"
 
         first_runtime = runtimes[0]
         task = first_runtime.destroy()
-        assert isinstance(task, Task)
+        assert task is not None
+        assert task["task_id"] == "12345"
         task = client.system.caches.runtime.destroy(
             language=first_runtime["language"],
             version=first_runtime["version"],
             image_name=first_runtime["image_name"],
         )
-        assert isinstance(task, Task)
+        assert task is not None
+        assert task["task_id"] == "12345"
 
         # assert
         assert mock_get_runtimes.call_count == 1

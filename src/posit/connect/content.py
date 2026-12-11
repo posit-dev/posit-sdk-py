@@ -23,7 +23,6 @@ from typing_extensions import (
     overload,
 )
 
-from . import tasks
 from .bundles import Bundles, _Bundles
 from .context import requires
 from .env import EnvVars
@@ -502,14 +501,14 @@ class ContentItem(Active, ContentItemRepositoryMixin, VanityMixin, BaseResource)
         path = f"v1/content/{self['guid']}"
         self._ctx.client.delete(path)
 
-    def deploy(self) -> tasks.Task:
+    def deploy(self) -> Task:
         """Deploy the content.
 
         Spawns an asynchronous task, which activates the latest bundle.
 
         Returns
         -------
-        tasks.Task
+        Task
             The task for the deployment.
 
         Examples
@@ -521,8 +520,7 @@ class ContentItem(Active, ContentItemRepositoryMixin, VanityMixin, BaseResource)
         path = f"v1/content/{self['guid']}/deploy"
         response = self._ctx.client.post(path, json={"bundle_id": None})
         result = response.json()
-        ts = tasks.Tasks(self._ctx)
-        return ts.get(result["task_id"])
+        return self._ctx.client.tasks.find(result["task_id"])
 
     def render(self) -> Task:
         """Render the content.

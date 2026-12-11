@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
-from typing_extensions import overload
+import posixpath
 
-from . import resources
+from typing_extensions import TYPE_CHECKING, Protocol, runtime_checkable
+
+from .resources import Resource, _Resource
+
+if TYPE_CHECKING:
+    from .context import Context
 
 
-class Task(resources.BaseResource):
+class Task(Resource, Protocol):
     @property
     def is_finished(self) -> bool:
         """The task state.
@@ -20,7 +25,7 @@ class Task(resources.BaseResource):
         -------
         bool
         """
-        return self.get("finished", False)
+        ...
 
     @property
     def error_code(self) -> int | None:
@@ -34,7 +39,7 @@ class Task(resources.BaseResource):
         int | None
             Non-zero value indicates an error.
         """
-        return self["code"] if self.is_finished else None
+        ...
 
     @property
     def error_message(self) -> str | None:
@@ -45,28 +50,17 @@ class Task(resources.BaseResource):
         str | None
             Human readable error message, or None on success or not finished.
         """
-        return self.get("error") if self.is_finished else None
+        ...
 
-    # CRUD Methods
-
-    @overload
-    def update(self, *args, first: int, wait: int, **kwargs) -> None:
-        """Update the task.
+    def refresh(self, *, first: int | None = None, wait: int | None = None) -> None:
+        """Refresh the task with its current state on the server.
 
         Parameters
         ----------
-        first : int, default 0
+        first : int, optional
             Line to start output on.
-        wait : int, default 0
+        wait : int, optional
             Maximum number of seconds to wait for the task to complete.
-        """
-
-    @overload
-    def update(self, *args, **kwargs) -> None:
-        """Update the task."""
-
-    def update(self, *args, **kwargs) -> None:
-        """Update the task.
 
         See Also
         --------
@@ -78,22 +72,18 @@ class Task(resources.BaseResource):
 
         Examples
         --------
-        >>> task.output
+        >>> task["output"]
         [
             "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua."
         ]
-        >>> task.update()
-        >>> task.output
+        >>> task.refresh()
+        >>> task["output"]
         [
             "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.",
             "Pretium aenean pharetra magna ac placerat vestibulum lectus mauris."
         ]
         """
-        params = dict(*args, **kwargs)
-        path = f"v1/tasks/{self['id']}"
-        response = self._ctx.client.get(path, params=params)
-        result = response.json()
-        super().update(**result)
+        ...
 
     def wait_for(self, *, wait: int = 1, max_attempts: int | None = None) -> None:
         """Wait for the task to finish.
@@ -131,11 +121,63 @@ class Task(resources.BaseResource):
         >>> task.wait_for(max_attempts=3)
         None
         """
+        ...
+
+
+@runtime_checkable
+class Tasks(Protocol):
+    """The tasks on a Connect server.
+
+    Connect cannot list tasks, so a task is only ever found by its identifier.
+    """
+
+    def find(self, uid: str, /, *, first: int | None = None, wait: int | None = None) -> Task:
+        """Find a task by its identifier.
+
+        Parameters
+        ----------
+        uid : str
+            Task identifier.
+        first : int, optional
+            Line to start output on.
+        wait : int, optional
+            Maximum number of seconds to wait for the task to complete.
+
+        Returns
+        -------
+        Task
+        """
+        ...
+
+
+def _params(first: int | None, wait: int | None) -> dict[str, int]:
+    params = {"first": first, "wait": wait}
+    return {key: value for key, value in params.items() if value is not None}
+
+
+class _Task(_Resource, Task):
+    @property
+    def is_finished(self) -> bool:
+        return self.get("finished", False)
+
+    @property
+    def error_code(self) -> int | None:
+        return self["code"] if self.is_finished else None
+
+    @property
+    def error_message(self) -> str | None:
+        return self.get("error") if self.is_finished else None
+
+    def refresh(self, *, first: int | None = None, wait: int | None = None) -> None:
+        response = self._ctx.client.get(self._path, params=_params(first, wait))
+        super().update(**response.json())
+
+    def wait_for(self, *, wait: int = 1, max_attempts: int | None = None) -> None:
         attempts = 0
         while not self.is_finished:
             if max_attempts is not None and attempts >= max_attempts:
                 break
-            self.update(wait=wait)
+            self.refresh(wait=wait)
             attempts += 1
 
         if not self.is_finished:
@@ -144,52 +186,16 @@ class Task(resources.BaseResource):
             )
 
 
-class Tasks(resources.Resources):
-    @overload
-    def get(self, *, uid: str, first: int, wait: int) -> Task:
-        """Get a task.
+class _Tasks(Tasks):
+    def __init__(self, ctx: Context, path: str) -> None:
+        self._ctx = ctx
+        self._path = path
 
-        Parameters
-        ----------
-        uid : str
-            Task identifier.
-        first : int, default 0
-            Line to start output on.
-        wait : int, default 0
-            Maximum number of seconds to wait for the task to complete.
+    def find(self, uid: str, /, *, first: int | None = None, wait: int | None = None) -> Task:
+        path = posixpath.join(self._path, uid)
+        response = self._ctx.client.get(path, params=_params(first, wait))
+        return _Task(self._ctx, path, **response.json())
 
-        Returns
-        -------
-        Task
-        """
-
-    @overload
-    def get(self, uid: str, **kwargs) -> Task:
-        """Get a task.
-
-        Parameters
-        ----------
-        uid : str
-            Task identifier.
-
-        Returns
-        -------
-        Task
-        """
-
-    def get(self, uid: str, **kwargs) -> Task:
-        """Get a task.
-
-        Parameters
-        ----------
-        uid : str
-            Task identifier.
-
-        Returns
-        -------
-        Task
-        """
-        path = f"v1/tasks/{uid}"
-        response = self._ctx.client.get(path, params=kwargs)
-        result = response.json()
-        return Task(self._ctx, **result)
+    def _to_resource(self, result: dict) -> Task:
+        path = posixpath.join(self._path, str(result["id"]))
+        return _Task(self._ctx, path, **result)

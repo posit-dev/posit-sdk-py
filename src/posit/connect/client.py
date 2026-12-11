@@ -18,7 +18,7 @@ from .resources import _PaginatedResourceSequence
 from .sessions import Session
 from .system import System
 from .tags import Tags
-from .tasks import Tasks
+from .tasks import Tasks, _Tasks
 from .users import User, Users
 from .vanities import Vanities
 
@@ -413,7 +413,7 @@ class Client(ContextManager):
         tasks.Tasks
             The tasks resource instance.
         """
-        return Tasks(self._ctx)
+        return _Tasks(self._ctx, "v1/tasks")
 
     @property
     def users(self) -> Users:

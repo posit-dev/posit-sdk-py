@@ -5,7 +5,7 @@ from typing_extensions import List, Literal
 from .context import Context
 from .resources import BaseResource, Resources
 from .schedules import Schedules
-from .tasks import Task
+from .tasks import Task, _Tasks
 
 
 class Variant(BaseResource):
@@ -29,7 +29,7 @@ class Variant(BaseResource):
     def render(self) -> Task:
         path = f"variants/{self['id']}/render"
         response = self._ctx.client.post(path)
-        return Task(self._ctx, **response.json())
+        return _Tasks(self._ctx, "v1/tasks")._to_resource(response.json())
 
     def send_mail(
         self, to: Literal["me", "collaborators", "collaborators_viewers"] = "me"
