@@ -1,0 +1,38 @@
+---
+title: Migrating to 1.0
+---
+
+Version 1.0 gives every Connect resource the same shape and the same vocabulary. This page lists each call that changed and what replaces it.
+
+## What changed everywhere
+
+- **Sequences are read directly.** Iterate, index or take the `len` of a sequence such as `content.bundles`. Use `fetch()` when you want to narrow it by conditions.
+- **`find` means one, by identifier.** It no longer returns a list. `get` is removed; use `find`.
+- **`find_by` returns the first match**, or `None`. `find_one` is removed.
+- **`destroy` removes a resource.** `delete` is removed.
+- **Fields are read by key**, for example `bundle["id"]`. Reading a field as an attribute (`bundle.id`) is removed.
+
+A sequence asks Connect once, the first time it is read, and keeps that answer. To see changes made since then, get the sequence again:
+
+```python
+bundles = content.bundles
+len(bundles)           # asks Connect
+len(bundles)           # does not ask again
+len(content.bundles)   # a new sequence, so asks again
+```
+
+## Bundles
+
+| Before | After |
+|---|---|
+| `content.bundles.find()` | `content.bundles`, or `content.bundles.fetch()` |
+| `content.bundles.find_one()` | `content.bundles[0]`, or `next(iter(content.bundles), None)` |
+| `content.bundles.get(uid)` | `content.bundles.find(uid)` |
+| `bundle.delete()` | `bundle.destroy()` |
+| `bundle.metadata` | `bundle["metadata"]` |
+
+Unchanged: `content.bundles.create(archive)`, `content.bundles.active()`, `bundle.deploy()` and `bundle.download(output)`.
+
+New: `content.bundles.find_by(**conditions)`.
+
+`Bundle` and `Bundles` are now types that describe a bundle and a sequence of bundles. They can be used in type hints but cannot be constructed, and `BundleMetadata` is removed.

@@ -19,6 +19,8 @@ website:
         file: quickstart.qmd
       - text: API
         file: reference/index.qmd
+      - text: Migrating to 1.0
+        file: migrating-to-v1.qmd
     right:
       - icon: "list"
         aria-label: 'Drop-down menu for additional Posit resources'

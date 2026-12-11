@@ -24,7 +24,7 @@ from typing_extensions import (
 )
 
 from . import tasks
-from .bundles import Bundles
+from .bundles import Bundles, _Bundles
 from .context import requires
 from .env import EnvVars
 from .oauth.associations import ContentItemAssociations
@@ -644,7 +644,8 @@ class ContentItem(Active, ContentItemRepositoryMixin, VanityMixin, BaseResource)
 
     @property
     def bundles(self) -> Bundles:
-        return Bundles(self._ctx, self["guid"])
+        path = posixpath.join(self._path, "bundles")
+        return _Bundles(self._ctx, path, uid="id")
 
     @property
     def environment_variables(self) -> EnvVars:

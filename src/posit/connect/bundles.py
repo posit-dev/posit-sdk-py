@@ -3,35 +3,28 @@
 from __future__ import annotations
 
 import io
+import posixpath
 
-from typing_extensions import TYPE_CHECKING, List
+from typing_extensions import Any, Iterable, Protocol, runtime_checkable
 
-from posit.connect.context import requires
-
-from . import resources, tasks
-
-if TYPE_CHECKING:
-    from .context import Context
-
+from . import tasks
+from .context import requires
+from .resources import Resource, ResourceSequence, _Resource, _ResourceSequence
 
 # requests' default of chunk_size=1 iterates the response one byte at a time,
 # making large downloads CPU-bound and ~60x slower than necessary.
 CHUNK_SIZE = 64 * 1024
 
 
-class BundleMetadata(resources.BaseResource):
-    pass
+class Bundle(Resource, Protocol):
+    def destroy(self) -> None:
+        """Destroy the bundle.
 
-
-class Bundle(resources.BaseResource):
-    @property
-    def metadata(self) -> BundleMetadata:
-        return BundleMetadata(self._ctx, **self.get("metadata", {}))
-
-    def delete(self) -> None:
-        """Delete the bundle."""
-        path = f"v1/content/{self['content_guid']}/bundles/{self['id']}"
-        self._ctx.client.delete(path)
+        Warnings
+        --------
+        This operation is irreversible.
+        """
+        ...
 
     def deploy(self) -> tasks.Task:
         """Deploy the bundle.
@@ -49,11 +42,7 @@ class Bundle(resources.BaseResource):
         >>> task.wait_for()
         None
         """
-        path = f"v1/content/{self['content_guid']}/deploy"
-        response = self._ctx.client.post(path, json={"bundle_id": self["id"]})
-        result = response.json()
-        ts = tasks.Tasks(self._ctx)
-        return ts.get(result["task_id"])
+        ...
 
     def download(self, output: io.BufferedIOBase | str) -> None:
         """Download a bundle.
@@ -83,52 +72,11 @@ class Bundle(resources.BaseResource):
         >>>     bundle.download(file)
         None
         """
-        if not isinstance(output, (io.BufferedIOBase, str)):
-            raise TypeError(
-                f"download() expected argument type 'io.BufferedIOBase' or 'str', but got '{type(output).__name__}'",
-            )
-        if isinstance(output, io.BufferedIOBase) and not output.writable():
-            raise TypeError(
-                f"download() expected a writable 'io.BufferedIOBase', but '{type(output).__name__}' is not writable",
-            )
-
-        path = f"v1/content/{self['content_guid']}/bundles/{self['id']}/download"
-        response = self._ctx.client.get(path, stream=True)
-        if isinstance(output, io.BufferedIOBase):
-            for chunk in response.iter_content(chunk_size=CHUNK_SIZE):
-                output.write(chunk)
-        elif isinstance(output, str):
-            with open(output, "wb") as file:
-                for chunk in response.iter_content(chunk_size=CHUNK_SIZE):
-                    file.write(chunk)
+        ...
 
 
-class Bundles(resources.Resources):
-    """Bundles resource.
-
-    Parameters
-    ----------
-    config : config.Config
-        Configuration object.
-    session : requests.Session
-        HTTP session object.
-    content_guid : str
-        Content GUID associated with the bundles.
-
-    Attributes
-    ----------
-    content_guid: str
-        Content GUID associated with the bundles.
-    """
-
-    def __init__(
-        self,
-        ctx: Context,
-        content_guid: str,
-    ) -> None:
-        super().__init__(ctx)
-        self.content_guid = content_guid
-
+@runtime_checkable
+class Bundles(ResourceSequence[Bundle], Protocol):
     def create(self, archive: io.BufferedReader | bytes | str) -> Bundle:
         """
         Create a bundle.
@@ -154,59 +102,61 @@ class Bundles(resources.Resources):
         --------
         Create a bundle from io.BufferedReader
         >>> with open('bundle.tar.gz', 'rb') as file:
-        >>>     bundle.create(file)
+        >>>     content.bundles.create(file)
         None
 
         Create a bundle from bytes.
         >>> with open('bundle.tar.gz', 'rb') as file:
         >>>     data: bytes = file.read()
-        >>>     bundle.create(data)
+        >>>     content.bundles.create(data)
         None
 
         Create a bundle from pathname.
-        >>> bundle.create("bundle.tar.gz")
+        >>> content.bundles.create("bundle.tar.gz")
         None
         """
-        if isinstance(archive, (io.BufferedReader, bytes)):
-            data = archive
-        elif isinstance(archive, str):
-            with open(archive, "rb") as file:
-                data = file.read()
-        else:
-            raise TypeError(
-                f"create() expected argument type 'io.BufferedReader', 'bytes', or 'str', but got '{type(archive).__name__}'",
-            )
+        ...
 
-        path = f"v1/content/{self.content_guid}/bundles"
-        response = self._ctx.client.post(path, data=data)
-        result = response.json()
-        return Bundle(self._ctx, **result)
-
-    def find(self) -> List[Bundle]:
-        """Find all bundles.
+    def fetch(self) -> Iterable[Bundle]:
+        """Fetch all bundles.
 
         Returns
         -------
-        list of Bundle
-            List of all found bundles.
+        Iterable[Bundle]
         """
-        path = f"v1/content/{self.content_guid}/bundles"
-        response = self._ctx.client.get(path)
-        results = response.json()
-        return [Bundle(self._ctx, **result) for result in results]
+        ...
 
-    def find_one(self) -> Bundle | None:
-        """Find a bundle.
+    def find(self, uid: str, /) -> Bundle:
+        """Find a bundle by its identifier.
+
+        Parameters
+        ----------
+        uid : str
+            Identifier of the bundle to retrieve.
+
+        Returns
+        -------
+        Bundle
+        """
+        ...
+
+    def find_by(self, **conditions: Any) -> Bundle | None:
+        """Find the first bundle matching the specified conditions.
+
+        There is no implied ordering, so if order matters, you should specify it yourself.
+
+        Parameters
+        ----------
+        **conditions : Any
+            Field values the bundle must have.
 
         Returns
         -------
         Bundle | None
-            The first found bundle | None if no bundles are found.
+            The first bundle matching the conditions, or `None` if no match is found.
         """
-        bundles = self.find()
-        return next(iter(bundles), None)
+        ...
 
-    @requires("2025.02.0")
     def active(self) -> Bundle | None:
         """Retrieve the active bundle.
 
@@ -221,23 +171,55 @@ class Bundles(resources.Resources):
         >>> content = client.content.get(guid)
         >>> bundle = content.bundles.active()
         """
-        bundles = self.find()
-        return next((bundle for bundle in bundles if bundle.get("active", False)), None)
+        ...
 
-    def get(self, uid: str) -> Bundle:
-        """Get a bundle.
 
-        Parameters
-        ----------
-        uid : str
-            Identifier of the bundle to retrieve.
-
-        Returns
-        -------
-        Bundle
-            The bundle with the specified ID.
-        """
-        path = f"v1/content/{self.content_guid}/bundles/{uid}"
-        response = self._ctx.client.get(path)
+class _Bundle(_Resource, Bundle):
+    def deploy(self) -> tasks.Task:
+        path = f"v1/content/{self['content_guid']}/deploy"
+        response = self._ctx.client.post(path, json={"bundle_id": self["id"]})
         result = response.json()
-        return Bundle(self._ctx, **result)
+        ts = tasks.Tasks(self._ctx)
+        return ts.get(result["task_id"])
+
+    def download(self, output: io.BufferedIOBase | str) -> None:
+        if not isinstance(output, (io.BufferedIOBase, str)):
+            raise TypeError(
+                f"download() expected argument type 'io.BufferedIOBase' or 'str', but got '{type(output).__name__}'",
+            )
+        if isinstance(output, io.BufferedIOBase) and not output.writable():
+            raise TypeError(
+                f"download() expected a writable 'io.BufferedIOBase', but '{type(output).__name__}' is not writable",
+            )
+
+        path = posixpath.join(self._path, "download")
+        response = self._ctx.client.get(path, stream=True)
+        if isinstance(output, io.BufferedIOBase):
+            for chunk in response.iter_content(chunk_size=CHUNK_SIZE):
+                output.write(chunk)
+        elif isinstance(output, str):
+            with open(output, "wb") as file:
+                for chunk in response.iter_content(chunk_size=CHUNK_SIZE):
+                    file.write(chunk)
+
+
+class _Bundles(_ResourceSequence, Bundles):
+    _resource_class = _Bundle
+
+    def create(self, archive: io.BufferedReader | bytes | str) -> Bundle:  # pyright: ignore[reportIncompatibleMethodOverride]
+        if isinstance(archive, (io.BufferedReader, bytes)):
+            data = archive
+        elif isinstance(archive, str):
+            with open(archive, "rb") as file:
+                data = file.read()
+        else:
+            raise TypeError(
+                f"create() expected argument type 'io.BufferedReader', 'bytes', or 'str', but got '{type(archive).__name__}'",
+            )
+
+        response = self._ctx.client.post(self._path, data=data)
+        return self._to_resource(response.json())
+
+    @requires("2025.02.0")
+    def active(self) -> Bundle | None:
+        return next((bundle for bundle in self if bundle.get("active", False)), None)
