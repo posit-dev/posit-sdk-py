@@ -62,7 +62,7 @@ class TestHitsContentGuidFilter:
     def _visit(cls, content: ContentItem) -> None:
         """Make an HTTP request to deployed content to generate a hit."""
         # Re-fetch the content item to get the content_url populated after deploy.
-        item = cls.client.content.get(content["guid"])
+        item = cls.client.content.find(content["guid"])
         url = item["content_url"]
         api_key = cls.client.cfg.api_key
         requests.get(url, headers={"Authorization": f"Key {api_key}"})

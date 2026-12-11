@@ -13,6 +13,7 @@ from functools import cached_property
 from typing_extensions import (
     TYPE_CHECKING,
     Any,
+    Iterable,
     List,
     Literal,
     NotRequired,
@@ -22,6 +23,7 @@ from typing_extensions import (
     TypedDict,
     Unpack,
     overload,
+    runtime_checkable,
 )
 
 from .bundles import Bundles, _Bundles
@@ -32,7 +34,7 @@ from .jobs import _Jobs
 from .oauth.associations import ContentItemAssociations, _ContentItemAssociations
 from .permissions import Permissions, _Permissions
 from .repository import ContentItemRepository, _ContentItemRepository
-from .resources import Resource, Resources, _Destroyable, _ResourceSequence
+from .resources import Resource, ResourceSequence, _Destroyable, _ResourceSequence
 from .schedules import Schedules, _Schedules
 from .tags import _ContentItemTags
 from .vanities import Vanity, _Vanity
@@ -68,7 +70,7 @@ class Lockfile:
 
     Examples
     --------
-    >>> content = client.content.get(guid)
+    >>> content = client.content.find(guid)
     >>> lockfile = content.get_lockfile()
     >>> print(f"Python version: {lockfile.python_version}")
     >>> lockfile.write("requirements.txt.lock")
@@ -645,7 +647,7 @@ class ContentItem(Resource, Protocol):
         from posit import connect
 
         client = connect.Client()
-        content = client.content.get("CONTENT_GUID_HERE")
+        content = client.content.find("CONTENT_GUID_HERE")
 
         # Read the current schedule, if any
         schedule = next(iter(content.schedule), None)
@@ -690,7 +692,7 @@ class ContentItem(Resource, Protocol):
 
         Examples
         --------
-        >>> content = client.content.get(guid)
+        >>> content = client.content.find(guid)
         >>> lockfile = content.get_lockfile()
         >>> print(f"Python {lockfile.python_version}")
         >>> print(lockfile.text)
@@ -900,42 +902,17 @@ def _to_content_item(ctx: Context, result: dict) -> ContentItem:
     return _ContentItem(ctx, f"v1/content/{result['guid']}", **result)
 
 
-class Content(Resources):
-    """Content resource.
+_Include = Literal["owner", "tags", "vanity_url"]
 
-    Parameters
-    ----------
-    config : Config
-        Configuration object.
-    session : Session
-        Requests session object.
-    owner_guid : str, optional
-        Content item owner identifier. Filters results to those owned by a specific user (the default is None, which implies not filtering results on owner identifier).
+
+@runtime_checkable
+class Content(ResourceSequence[ContentItem], Protocol):
+    """The content items on a server, or those owned by one user.
+
+    Iterate, index or take the `len` of the sequence to read every content item in it.
     """
 
-    def __init__(
-        self,
-        ctx: Context,
-        *,
-        owner_guid: str | None = None,
-    ) -> None:
-        super().__init__(ctx)
-        self.owner_guid = owner_guid
-        self._ctx = ctx
-
-    def count(self) -> int:
-        """Count the number of content items.
-
-        Returns
-        -------
-        int
-        """
-        return len(self.find())
-
-    def create(
-        self,
-        **attrs: Unpack[_ContentItemAttrsCreate],
-    ) -> ContentItem:
+    def create(self, **attrs: Unpack[_ContentItemAttrsCreate]) -> ContentItem:
         """Create content.
 
         Parameters
@@ -988,109 +965,85 @@ class Content(Resources):
             Manage Python environment for the content. Default is None.
         service_account_name : str, optional
             Kubernetes service account name for running content. Default is None.
-        **attributes : Any
-            Additional attributes.
 
         Returns
         -------
         ContentItem
         """
-        response = self._ctx.client.post("v1/content", json=attrs)
-        return _to_content_item(self._ctx, response.json())
+        ...
 
-    @overload
-    def find(
+    def fetch(
         self,
         *,
         name: Optional[str] = None,
         owner_guid: Optional[str] = None,
-        include: Optional[
-            Literal["owner", "tags", "vanity_url"] | list[Literal["owner", "tags", "vanity_url"]]
-        ] = None,
-    ) -> List[ContentItem]:
-        """Find content matching the specified criteria.
-
-        **Applies to Connect versions 2024.06.0 and later.**
+        include: Optional[_Include | list[_Include]] = None,
+        **conditions: Any,
+    ) -> Iterable[ContentItem]:
+        """Fetch the content items matching the specified conditions.
 
         Parameters
         ----------
         name : str, optional
             The content name specified at creation; unique within the owner's account.
         owner_guid : str, optional
-            The UUID of the content owner.
+            The unique identifier of the content owner. Ignored by `user.content`, which is
+            already narrowed to its user.
         include : str or list of str, optional
-            Additional details to include in the response. Allowed values: 'owner', 'tags', 'vanity_url'.
+            Additional details to include in the response. Allowed values: 'owner', 'tags',
+            'vanity_url'. Connect versions before 2024.06.0 do not support 'vanity_url'.
+        **conditions : Any
+            Any other condition is sent to Connect as a query parameter.
 
         Returns
         -------
-        List[ContentItem]
-            List of matching content items.
+        Iterable[ContentItem]
 
         Note
         ----
         Specifying both `name` and `owner_guid` returns at most one content item due to uniqueness.
+
+        Examples
+        --------
+        >>> client.content.fetch(name="example-content-name", include=["owner", "tags"])
         """
+        ...
 
-    @overload
-    def find(
-        self,
-        *,
-        name: Optional[str] = None,
-        owner_guid: Optional[str] = None,
-        include: Optional[Literal["owner", "tags"] | list[Literal["owner", "tags"]]] = None,
-    ) -> List[ContentItem]:
-        """Find content matching the specified criteria.
+    def find(self, guid: Optional[str] = None, /) -> ContentItem:
+        """Find a content item by its unique identifier.
 
-        **Applies to Connect versions prior to 2024.06.0.**
+        The content item is requested with its `owner`, `tags` and `vanity_url` fields.
 
         Parameters
         ----------
-        name : str, optional
-            The content name specified at creation; unique within the owner's account.
-        owner_guid : str, optional
-            The UUID of the content owner.
-        include : str or list of str, optional
-            Additional details to include in the response. Allowed values: 'owner', 'tags'.
+        guid : str, optional
+            The unique identifier of the content item. If omitted, the CONNECT_CONTENT_GUID
+            environment variable is used, which is automatically set when running on Connect.
 
         Returns
         -------
-        List[ContentItem]
-            List of matching content items.
+        ContentItem
 
-        Note
-        ----
-        Specifying both `name` and `owner_guid` returns at most one content item due to uniqueness.
+        Raises
+        ------
+        RuntimeError
+            If `guid` is omitted and the CONNECT_CONTENT_GUID environment variable is not set.
+
+        Examples
+        --------
+        >>> content = client.content.find("f2f37341-e21d-3d80-c698-a935ad614066")
+
+        The content item this code is running as:
+
+        >>> content = client.content.find()
         """
+        ...
 
-    @overload
-    def find(self, include: Optional[str | list[Any]], **conditions) -> List[ContentItem]: ...
+    def find_by(self, **attrs: Unpack[_ContentItemAttrsNotRequired]) -> ContentItem | None:
+        """Find the first content item matching the specified field values.
 
-    def find(self, include: Optional[str | list[Any]] = None, **conditions) -> List[ContentItem]:
-        """Find content matching the specified conditions.
-
-        Returns
-        -------
-        List[ContentItem]
-        """
-        if isinstance(include, list):
-            include = ",".join(include)
-
-        if include is not None:
-            conditions["include"] = include
-
-        if self.owner_guid:
-            conditions["owner_guid"] = self.owner_guid
-
-        response = self._ctx.client.get("v1/content", params=conditions)
-        return [_to_content_item(self._ctx, result) for result in response.json()]
-
-    def find_by(
-        self,
-        **attrs: Unpack[_ContentItemAttrsNotRequired],
-    ) -> Optional[ContentItem]:
-        """Find the first content record matching the specified attributes.
-
-        There is no implied ordering so if order matters, you should find it yourself.
+        Connect is asked for every content item in the sequence and the field values are
+        compared as they are read. There is no implied ordering.
 
         Parameters
         ----------
@@ -1147,116 +1100,51 @@ class Content(Resources):
 
         Returns
         -------
-        Optional[ContentItem]
+        ContentItem | None
+            The first content item matching the field values, or `None` if no match is found.
 
         Examples
         --------
-        >>> find_by(name="example-content-name")
+        >>> client.content.find_by(name="example-content-name")
         """
-        attr_items = attrs.items()
-        results = self.find()
-        results = (
-            result for result in results if all(item in result.items() for item in attr_items)
-        )
-        return next(results, None)
+        ...
 
-    @overload
-    def find_one(
+
+class _Content(_ResourceSequence, Content):
+    _resource_class = _ContentItem
+
+    def __init__(self, ctx: Context, path: str, *, owner_guid: str | None = None) -> None:
+        super().__init__(ctx, path, uid="guid")
+        self._owner_guid = owner_guid
+
+    def fetch(  # pyright: ignore[reportIncompatibleMethodOverride]
         self,
         *,
         name: Optional[str] = None,
         owner_guid: Optional[str] = None,
-        include: Optional[
-            Literal["owner", "tags", "vanity_url"] | list[Literal["owner", "tags", "vanity_url"]]
-        ] = None,
-    ) -> Optional[ContentItem]:
-        """Find first content result matching the specified conditions.
+        include: Optional[_Include | list[_Include]] = None,
+        **conditions: Any,
+    ) -> Iterable[ContentItem]:
+        if name is not None:
+            conditions["name"] = name
+        if include is not None:
+            conditions["include"] = ",".join(include) if isinstance(include, list) else include
+        if self._owner_guid:
+            owner_guid = self._owner_guid
+        if owner_guid is not None:
+            conditions["owner_guid"] = owner_guid
+        return super().fetch(**conditions)
 
-        Parameters
-        ----------
-        name : str, optional
-            The content name specified at creation; unique within the owner's account.
-        owner_guid : str, optional
-            The UUID of the content owner.
-        include : str or list of str, optional
-            Additional details to include in the response. Allowed values: 'owner', 'tags', 'vanity_url'.
-
-        Returns
-        -------
-        Optional[ContentItem]
-            List of matching content items.
-
-        Note
-        ----
-        Specifying both `name` and `owner_guid` returns at most one content item due to uniqueness.
-        """
-
-    @overload
-    def find_one(
-        self,
-        *,
-        name: Optional[str] = None,
-        owner_guid: Optional[str] = None,
-        include: Optional[Literal["owner", "tags"] | list[Literal["owner", "tags"]]] = None,
-    ) -> Optional[ContentItem]:
-        """Find first content result matching the specified conditions.
-
-        **Applies to Connect versions prior to 2024.06.0.**
-
-        Parameters
-        ----------
-        name : str, optional
-            The content name specified at creation; unique within the owner's account.
-        owner_guid : str, optional
-            The UUID of the content owner.
-        include : str or list of str, optional
-            Additional details to include in the response. Allowed values: 'owner', 'tags'.
-
-        Returns
-        -------
-        Optional[ContentItem]
-            List of matching content items.
-
-        Note
-        ----
-        Specifying both `name` and `owner_guid` returns at most one content item due to uniqueness.
-        """
-
-    @overload
-    def find_one(self, **conditions) -> Optional[ContentItem]: ...
-
-    def find_one(self, **conditions) -> Optional[ContentItem]:
-        """Find first content result matching the specified conditions.
-
-        Returns
-        -------
-        Optional[ContentItem]
-        """
-        items = self.find(**conditions)
-        return next(iter(items), None)
-
-    def get(self, guid: Optional[str] = None) -> ContentItem:
-        """Get a content item.
-
-        If `guid` is None, attempts to get the content item for the current context using the
-        CONNECT_CONTENT_GUID environment variable, which is automatically set when running on Connect.
-
-        Parameters
-        ----------
-        guid : str, optional
-            The unique identifier of the content item.
-
-        Returns
-        -------
-        ContentItem
-        """
+    def find(self, guid: Optional[str] = None, /) -> ContentItem:  # pyright: ignore[reportIncompatibleMethodOverride]
         if guid is None:
             guid = os.getenv("CONNECT_CONTENT_GUID")
             if not guid:
                 raise RuntimeError("CONNECT_CONTENT_GUID environment variable is not set.")
 
-        # Always request all available optional fields for the content item
-        params = {"include": "owner,tags,vanity_url"}
+        path = posixpath.join(self._path, guid)
+        response = self._ctx.client.get(path, params={"include": "owner,tags,vanity_url"})
+        return self._to_resource(response.json())
 
-        response = self._ctx.client.get(f"v1/content/{guid}", params=params)
-        return _to_content_item(self._ctx, response.json())
+    def find_by(self, **attrs: Unpack[_ContentItemAttrsNotRequired]) -> ContentItem | None:  # pyright: ignore[reportIncompatibleMethodOverride]
+        # Connect filters by `name` and `owner_guid` only, so every field is matched here.
+        return next((item for item in self.fetch() if item.items() >= attrs.items()), None)

@@ -43,10 +43,10 @@ Collections should handle all API reponse pagination invisibly so that the Pytho
 Entities have methods that are appropriate to them. Fields in the entity bodies can be accessed as properties. 
 
 ```
-for st in con.content.find(app_mode="streamlit"):
+for st in con.content.fetch(app_mode="streamlit"):
     print(st.title)
 
-my_app = con.content.get("1234-5678-90ab-cdef")
+my_app = con.content.find("1234-5678-90ab-cdef")
 for perm in my_app.permissions:
     print(perm.role)
 ```

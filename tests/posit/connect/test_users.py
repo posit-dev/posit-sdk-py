@@ -17,7 +17,7 @@ class TestUserContent:
     """Check behavior of content attribute."""
 
     @responses.activate
-    def test_find(self):
+    def test_fetch(self):
         """Check GET /v1/content call includes owner_guid query parameter."""
         # behavior
         mock_get_user = responses.get(
@@ -41,7 +41,7 @@ class TestUserContent:
         user = c.users.find("20a79ce3-6e87-4522-9faf-be24228800a4")
 
         # invoke
-        content = user.content.find()
+        content = list(user.content.fetch())
 
         # assert
         assert mock_get_user.call_count == 1

@@ -50,7 +50,7 @@ class TestUsageMetrics:
         bundle.deploy().wait_for()
         cls.guid = cls.content["guid"]
 
-        url = cls.client.content.get(cls.guid)["content_url"]
+        url = cls.client.content.find(cls.guid)["content_url"]
         requests.get(url, headers={"Authorization": f"Key {cls.client.cfg.api_key}"})
 
         # Connect records visits asynchronously.

@@ -87,7 +87,7 @@ class Permissions(ResourceSequence[Permission], Protocol):
         from posit import connect
 
         client = connect.Client()
-        content_item = client.content.get(content_guid)
+        content_item = client.content.find(content_guid)
 
         # New permission role
         role = "viewer"  # Or "owner"
@@ -201,7 +201,7 @@ class Permissions(ResourceSequence[Permission], Protocol):
         ############################
 
         client = connect.Client()
-        content_item = client.content.get(content_guid)
+        content_item = client.content.find(content_guid)
 
         # Destroy the permission of a user (if principal_guid is a user)
         user = client.users.find(principal_guid)

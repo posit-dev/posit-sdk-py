@@ -28,7 +28,7 @@ class TestVariants:
     @classmethod
     def teardown_class(cls):
         cls.content.destroy()
-        assert cls.client.content.count() == 0
+        assert len(cls.client.content) == 0
 
     def _variants(self):
         return self.content._variants  # pyright: ignore[reportAttributeAccessIssue]

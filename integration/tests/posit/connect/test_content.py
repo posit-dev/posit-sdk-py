@@ -17,13 +17,13 @@ class TestContent:
     @classmethod
     def teardown_class(cls):
         cls.content.destroy()
-        assert cls.client.content.count() == 0
+        assert len(cls.client.content) == 0
 
-    def test_count(self):
-        assert self.client.content.count() == 1
+    def test_len(self):
+        assert len(self.client.content) == 1
 
-    def test_get(self):
-        item = self.client.content.get(self.content["guid"])
+    def test_find(self):
+        item = self.client.content.find(self.content["guid"])
         # Check that essential fields match instead of exact equality
         for key in self.content:
             assert key in item
@@ -35,24 +35,71 @@ class TestContent:
             assert item.get("tags", []) == []
             assert "vanity_url" not in item
 
-    def test_find(self):
-        assert self.client.content.find()
+    def test_fetch(self):
+        assert list(self.client.content.fetch())
 
     def test_find_by(self):
         assert self.client.content.find_by(name=self.content["name"]) == self.content
 
-    def test_find_one(self):
-        assert self.client.content.find_one()
+    def test_index(self):
+        assert self.client.content[0]
+
+    def test_iterate(self):
+        assert [item["guid"] for item in self.client.content] == [self.content["guid"]]
+
+    def test_find_by_miss(self):
+        assert self.client.content.find_by(name="not-a-content-item") is None
+
+    def test_fetch_with_name(self):
+        items = self.client.content.fetch(name=self.content["name"])
+        assert [item["guid"] for item in items] == [self.content["guid"]]
+        assert list(self.client.content.fetch(name="not-a-content-item")) == []
+
+    def test_fetch_with_owner_guid(self):
+        items = self.client.content.fetch(owner_guid=self.client.me["guid"])
+        assert [item["guid"] for item in items] == [self.content["guid"]]
+
+    def test_fetch_with_include(self):
+        (item,) = self.client.content.fetch(include="owner")
+        assert item["owner"]["guid"] == self.client.me["guid"]
+        (item,) = self.client.content.fetch(include=["owner", "tags"])
+        assert item["owner"]["guid"] == self.client.me["guid"]
+        (item,) = self.client.content
+        assert "owner" not in item
+
+    def test_find_from_environment(self, monkeypatch):
+        monkeypatch.setenv("CONNECT_CONTENT_GUID", self.content["guid"])
+        assert self.client.content.find()["guid"] == self.content["guid"]
+
+    def test_find_without_identifier(self, monkeypatch):
+        monkeypatch.delenv("CONNECT_CONTENT_GUID", raising=False)
+        with pytest.raises(RuntimeError):
+            self.client.content.find()
+
+    def test_create_with_fields(self):
+        content = self.client.content.create(name="example-create", title="Example")
+        try:
+            assert content["name"] == "example-create"
+            assert content["title"] == "Example"
+            assert content["owner_guid"] == self.client.me["guid"]
+            assert content.bundles is not None
+        finally:
+            content.destroy()
+
+    def test_user_content(self):
+        me = self.client.me
+        assert len(me.content) == 1
+        assert [item["guid"] for item in me.content] == [self.content["guid"]]
+        assert me.content.find_by(name=self.content["name"]) == self.content
+        assert me.content.find(self.content["guid"])["guid"] == self.content["guid"]
 
     def test_content_item_owner(self):
-        item = self.client.content.find_one(include=None)
-        assert item
+        item = self.client.content[0]
         owner = item.owner
         assert owner["guid"] == self.client.me["guid"]
 
     def test_content_item_owner_from_include(self):
-        item = self.client.content.find_one(include="owner")
-        assert item
+        (item,) = self.client.content.fetch(include="owner")
         owner = item.owner
         assert owner["guid"] == self.client.me["guid"]
 
@@ -173,16 +220,16 @@ class TestContentItem:
     @classmethod
     def teardown_class(cls):
         cls.content.destroy()
-        assert cls.client.content.count() == 0
+        assert len(cls.client.content) == 0
 
     def test_update(self):
         self.content.update(title="Updated title")
         assert self.content["title"] == "Updated title"
-        assert self.client.content.get(self.content["guid"])["title"] == "Updated title"
+        assert self.client.content.find(self.content["guid"])["title"] == "Updated title"
 
     def test_owner_field(self):
         me = self.client.me
-        item = self.client.content.get(self.content["guid"])
+        item = self.client.content.find(self.content["guid"])
         if CONNECT_VERSION >= version.parse("2024.06.0"):
             assert item["owner"]["guid"] == me["guid"]
             assert item["owner"]["username"] == me["username"]
@@ -232,7 +279,7 @@ class TestContentItem:
             task.wait_for()
             assert task["code"] == 0
 
-            item = self.client.content.get(content["guid"])
+            item = self.client.content.find(content["guid"])
             assert item["bundle_id"] == bundle["id"]
             assert item.is_interactive
             assert not item.is_rendered
@@ -290,4 +337,4 @@ class TestContentItem:
         content = self.client.content.create(name="example-delete")
         guid = content["guid"]
         assert content.destroy() is None
-        assert guid not in [item["guid"] for item in self.client.content.find()]
+        assert guid not in [item["guid"] for item in self.client.content]

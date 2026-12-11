@@ -144,7 +144,7 @@ def schedules(client: Client) -> Schedules:
             f"https://connect.example.com/__api__/applications/{guid}/variants",
             json=load_mock(f"applications/{guid}/variants.json"),
         )
-        variant = client.content.get(guid)._default_variant  # pyright: ignore[reportAttributeAccessIssue]
+        variant = client.content.find(guid)._default_variant  # pyright: ignore[reportAttributeAccessIssue]
     with pytest.warns(FutureWarning, match="experimental"):
         return variant.schedules
 
@@ -376,7 +376,7 @@ class TestContentItemSchedule:
         )
 
         c = Client("https://connect.example.com", "12345")
-        content = c.content.get(guid)
+        content = c.content.find(guid)
 
         get_schedules = responses.get(
             VARIANT_SCHEDULES_URL, json=load_mock("variants/6627/schedules.json")
@@ -401,7 +401,7 @@ class TestContentItemSchedule:
         )
 
         c = Client("https://connect.example.com", "12345")
-        content = c.content.get(guid)
+        content = c.content.find(guid)
 
         get_schedules = responses.get(
             VARIANT_SCHEDULES_URL, json=load_mock("variants/6627/schedules.json")
@@ -437,7 +437,7 @@ class TestContentItemSchedule:
         )
 
         c = Client("https://connect.example.com", "12345")
-        content = c.content.get(guid)
+        content = c.content.find(guid)
 
         with pytest.warns(FutureWarning):
             schedules = content.schedule
@@ -457,7 +457,7 @@ class TestContentItemSchedule:
         )
 
         c = Client("https://connect.example.com", "12345")
-        content = c.content.get(guid)
+        content = c.content.find(guid)
 
         with pytest.raises(ValueError, match="Scheduling is not supported"):
             content.schedule  # noqa: B018
@@ -474,7 +474,7 @@ class TestContentItemSchedule:
         )
 
         c = Client("https://connect.example.com", "12345")
-        content = c.content.get(guid)
+        content = c.content.find(guid)
 
         with pytest.raises(ValueError, match="Scheduling is not supported"):
             content.schedule  # noqa: B018
@@ -492,7 +492,7 @@ class TestContentItemSchedule:
         )
 
         c = Client("https://connect.example.com", "12345")
-        content = c.content.get(guid)
+        content = c.content.find(guid)
 
         with pytest.raises(RuntimeError, match="Found 0 default variants"):
             content.schedule  # noqa: B018
@@ -513,7 +513,7 @@ class TestContentItemSchedule:
         )
 
         c = Client("https://connect.example.com", "12345")
-        content = c.content.get(guid)
+        content = c.content.find(guid)
 
         with pytest.raises(RuntimeError, match="Found 2 default variants"):
             content.schedule  # noqa: B018

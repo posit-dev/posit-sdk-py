@@ -18,7 +18,7 @@ PERMISSIONS_URL = f"{CONTENT_URL}/permissions"
 
 def content_permissions(client: Client):
     responses.get(CONTENT_URL, json=load_mock(f"v1/content/{CONTENT_GUID}.json"))
-    return client.content.get(CONTENT_GUID).permissions
+    return client.content.find(CONTENT_GUID).permissions
 
 
 def mock_permissions_fetch():

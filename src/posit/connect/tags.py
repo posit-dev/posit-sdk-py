@@ -365,7 +365,7 @@ class ContentItemTags(ResourceSequence[Tag], Protocol):
 
         client = posit.connect.Client()
 
-        content_item = client.content.find_one()
+        content_item = client.content[0]
         tag = client.tags[0]
 
         content_item.tags.add(tag)
@@ -391,7 +391,7 @@ class ContentItemTags(ResourceSequence[Tag], Protocol):
 
         client = posit.connect.Client()
 
-        content_item = client.content.find_one()
+        content_item = client.content[0]
         content_item_first_tag = content_item.tags[0]
 
         content_item.tags.remove(content_item_first_tag)

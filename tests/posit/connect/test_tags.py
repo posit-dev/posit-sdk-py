@@ -404,7 +404,7 @@ class TestContentItemTags:
 
         # setup
         client = Client("https://connect.example", "12345")
-        content_item = client.content.get(content_item_guid)
+        content_item = client.content.find(content_item_guid)
 
         # invoke
         tags = list(content_item.tags)
@@ -434,7 +434,7 @@ class TestContentItemTags:
 
         # setup
         client = Client("https://connect.example", "12345")
-        content_item = client.content.get(content_item_guid)
+        content_item = client.content.find(content_item_guid)
 
         sub_tag = client.tags.find("33")
 
@@ -474,7 +474,7 @@ class TestContentItemTags:
 
         # setup
         client = Client("https://connect.example", "12345")
-        content_item = client.content.get(content_item_guid)
+        content_item = client.content.find(content_item_guid)
 
         sub_tag = client.tags.find("33")
 

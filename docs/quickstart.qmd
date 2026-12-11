@@ -44,7 +44,7 @@ Your API key is your secret identity. Now that we're connected, let's double che
 One of the best features of Connect is the ability to share content with your peers. Let's see just how much content we have access to!
 
 ```python
->>> client.content.count()
+>>> len(client.content)
 5754
 ```
 

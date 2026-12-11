@@ -94,7 +94,7 @@ class TestContentAssociationsFind:
         c = Client("https://connect.example", "12345")
         c._ctx.version = None
         # invoke
-        associations = c.content.get(guid).oauth.associations
+        associations = c.content.find(guid).oauth.associations
 
         # assert
         assert len(associations) == 2
@@ -135,7 +135,7 @@ class TestContentAssociationsUpdate:
         c._ctx.version = None
 
         # invoke
-        c.content.get(guid).oauth.associations.update(
+        c.content.find(guid).oauth.associations.update(
             [
                 new_integration_guid1,
                 new_integration_guid2,
@@ -170,7 +170,7 @@ class TestContentAssociationsUpdate:
         c._ctx.version = None
 
         # invoke
-        c.content.get(guid).oauth.associations.update(new_integration_guid)
+        c.content.find(guid).oauth.associations.update(new_integration_guid)
 
         # assert
         assert mock_put.call_count == 1
@@ -198,7 +198,7 @@ class TestContentAssociationsDelete:
         c._ctx.version = None
 
         # invoke
-        c.content.get(guid).oauth.associations.destroy()
+        c.content.find(guid).oauth.associations.destroy()
 
         # assert
         assert mock_put.call_count == 1
@@ -223,7 +223,7 @@ class TestContentAssociationsFindBy:
         # setup
         c = Client("https://connect.example", "12345")
         c._ctx.version = None
-        associations = c.content.get(guid).oauth.associations
+        associations = c.content.find(guid).oauth.associations
 
         # invoke and assert
         # by guid

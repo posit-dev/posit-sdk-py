@@ -7,7 +7,7 @@ from typing_extensions import TYPE_CHECKING, Optional, overload
 from . import hooks, me
 from .auth import Auth
 from .config import Config
-from .content import Content
+from .content import Content, _Content
 from .context import Context, ContextManager, requires
 from .environments import _Environments
 from .groups import Groups, _Groups
@@ -267,7 +267,7 @@ class Client(ContextManager):
 
         # If the audience is not provided and there are multiple associations,
         # we will try to find the Connect API integration GUID from the content resource.
-        current_content_associations = list(self.content.get().oauth.associations)
+        current_content_associations = list(self.content.find().oauth.associations)
         if audience is None and len(current_content_associations) > 1:
             connect_api_integration_guids = [
                 a["oauth_integration_guid"]
@@ -299,7 +299,7 @@ class Client(ContextManager):
         Content
             The content resource instance.
         """
-        return Content(self._ctx)
+        return _Content(self._ctx, "v1/content")
 
     @property
     @requires(version="2023.05.0")

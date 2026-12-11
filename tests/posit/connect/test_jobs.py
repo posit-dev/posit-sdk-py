@@ -25,7 +25,7 @@ class TestJobsMixin:
         )
 
         c = Client("https://connect.example", "12345")
-        content = c.content.get("f2f37341-e21d-3d80-c698-a935ad614066")
+        content = c.content.find("f2f37341-e21d-3d80-c698-a935ad614066")
         jobs: Jobs = content.jobs
         assert len(jobs) == 1
 
@@ -46,7 +46,7 @@ class TestJobsFind:
         )
 
         c = Client("https://connect.example", "12345")
-        content = c.content.get("f2f37341-e21d-3d80-c698-a935ad614066")
+        content = c.content.find("f2f37341-e21d-3d80-c698-a935ad614066")
 
         job: Job = content.jobs.find("tHawGvHZTosJA2Dx")
         assert job["key"] == "tHawGvHZTosJA2Dx"
@@ -64,7 +64,7 @@ class TestJobsFind:
         )
 
         c = Client("https://connect.example", "12345")
-        content = c.content.get("f2f37341-e21d-3d80-c698-a935ad614066")
+        content = c.content.find("f2f37341-e21d-3d80-c698-a935ad614066")
 
         with pytest.raises(HTTPError):
             content.jobs.find("not-found")
@@ -84,7 +84,7 @@ class TestJobsFindBy:
         )
 
         c = Client("https://connect.example", "12345")
-        content = c.content.get("f2f37341-e21d-3d80-c698-a935ad614066")
+        content = c.content.find("f2f37341-e21d-3d80-c698-a935ad614066")
 
         job = content.jobs.find_by(key="tHawGvHZTosJA2Dx")
         assert job
@@ -111,7 +111,7 @@ class TestJobDestory:
         )
 
         c = Client("https://connect.example", "12345")
-        content = c.content.get("f2f37341-e21d-3d80-c698-a935ad614066")
+        content = c.content.find("f2f37341-e21d-3d80-c698-a935ad614066")
 
         job = content.jobs.find("tHawGvHZTosJA2Dx")
         job.destroy()

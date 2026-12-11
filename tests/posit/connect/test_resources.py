@@ -232,7 +232,7 @@ class TestUpdateAndDestroyAreOptIn:
         c = Client("https://connect.example", "12345")
         c._ctx.version = None
 
-        package = c.content.get(content_guid).packages[0]
+        package = c.content.find(content_guid).packages[0]
 
         assert not hasattr(package, "destroy")
         calls = len(responses.calls)
@@ -255,7 +255,7 @@ class TestUpdateAndDestroyAreOptIn:
         )
         c = Client("https://connect.example", "12345")
 
-        bundle = c.content.get(content_guid).bundles.find("101")
+        bundle = c.content.find(content_guid).bundles.find("101")
         calls = len(responses.calls)
         bundle.update(size=1)  # pyright: ignore[reportAttributeAccessIssue]
         assert len(responses.calls) == calls

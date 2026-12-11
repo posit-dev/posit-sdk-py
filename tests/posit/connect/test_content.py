@@ -14,7 +14,7 @@ OWNER_GUID = "20a79ce3-6e87-4522-9faf-be24228800a4"
 
 def _content_item(client: Client, **fields):
     responses.get(CONTENT_URL, json={**load_mock_dict(f"v1/content/{GUID}.json"), **fields})
-    return client.content.get(GUID)
+    return client.content.find(GUID)
 
 
 class TestContentItemOwner:
@@ -133,7 +133,7 @@ class TestContentDeploy:
 
         # setup
         c = Client("https://connect.example", "12345")
-        content = c.content.get(content_guid)
+        content = c.content.find(content_guid)
 
         # invoke
         task = content.deploy()
@@ -154,7 +154,7 @@ class TestContentUpdate:
             json=load_mock(f"v1/content/{guid}.json"),
         )
         con = Client("https://connect.example", "12345")
-        content = con.content.get(guid)
+        content = con.content.find(guid)
         assert content["guid"] == guid
 
         new_name = "New Name"
@@ -195,22 +195,66 @@ class TestContentCreate:
         assert content_item["name"] == fake_content_item["name"]
 
 
-class TestContentsFind:
-    @responses.activate
-    def test(self):
-        # behavior
-        mock_get = responses.get(
-            "https://connect.example/__api__/v1/content",
-            json=load_mock("v1/content.json"),
-        )
+CONTENT_ENDPOINT = "https://connect.example/__api__/v1/content"
 
-        # setup
+
+class TestContentSequence:
+    @responses.activate
+    def test_reads_as_a_sequence_with_one_request(self):
+        mock_get = responses.get(CONTENT_ENDPOINT, json=load_mock("v1/content.json"))
+
+        client = Client("https://connect.example", "12345")
+        content = client.content
+
+        assert len(content) == 3
+        assert content[0]["name"] == "team-admin-dashboard"
+        assert [item["name"] for item in content] == [
+            "team-admin-dashboard",
+            "Performance-Data-1671216053560",
+            "My-Streamlit-app",
+        ]
+        assert mock_get.call_count == 1
+
+    @responses.activate
+    def test_obtaining_the_sequence_again_asks_connect_again(self):
+        mock_get = responses.get(CONTENT_ENDPOINT, json=load_mock("v1/content.json"))
+
         client = Client("https://connect.example", "12345")
 
-        # invoke
-        content = client.content.find()
+        assert len(client.content) == 3
+        assert len(client.content) == 3
+        assert mock_get.call_count == 2
 
-        # assert
+    @responses.activate
+    def test_content_items_carry_content_item_behaviour(self):
+        responses.get(CONTENT_ENDPOINT, json=load_mock("v1/content.json"))
+
+        client = Client("https://connect.example", "12345")
+        item = client.content[0]
+        mock_delete = responses.delete(f"{CONTENT_ENDPOINT}/{item['guid']}")
+        item.destroy()
+
+        assert mock_delete.call_count == 1
+
+    def test_classic_names_are_gone(self):
+        client = Client("https://connect.example", "12345")
+
+        for name in ("get", "find_one", "owner_guid"):
+            assert not hasattr(client.content, name)
+
+
+class TestContentFetch:
+    @responses.activate
+    def test(self):
+        mock_get = responses.get(
+            CONTENT_ENDPOINT,
+            json=load_mock("v1/content.json"),
+            match=[matchers.query_param_matcher({})],
+        )
+
+        client = Client("https://connect.example", "12345")
+        content = list(client.content.fetch())
+
         assert mock_get.call_count == 1
         assert len(content) == 3
         assert content[0]["name"] == "team-admin-dashboard"
@@ -219,246 +263,164 @@ class TestContentsFind:
 
     @responses.activate
     def test_params_include_string(self):
-        # behavior
         mock_get = responses.get(
-            "https://connect.example/__api__/v1/content",
+            CONTENT_ENDPOINT,
             json=load_mock("v1/content.json"),
             match=[matchers.query_param_matcher({"include": "tags"})],
         )
 
-        # setup
         client = Client("https://connect.example", "12345")
+        client.content.fetch(include="tags")
 
-        # invoke
-        client.content.find(include="tags")
-
-        #  assert
         assert mock_get.call_count == 1
 
     @responses.activate
     def test_params_include_list(self):
-        # behavior
         mock_get = responses.get(
-            "https://connect.example/__api__/v1/content",
+            CONTENT_ENDPOINT,
             json=load_mock("v1/content.json"),
             match=[matchers.query_param_matcher({"include": "tags,owner"})],
         )
 
-        # setup
         client = Client("https://connect.example", "12345")
+        client.content.fetch(include=["tags", "owner"])
 
-        # invoke
-        client.content.find(include=["tags", "owner"])
-
-        #  assert
         assert mock_get.call_count == 1
 
     @responses.activate
     def test_params_include_none(self):
-        # behavior
         mock_get = responses.get(
-            "https://connect.example/__api__/v1/content",
+            CONTENT_ENDPOINT,
             json=load_mock("v1/content.json"),
             match=[matchers.query_param_matcher({})],
         )
 
-        # setup
         client = Client("https://connect.example", "12345")
+        client.content.fetch(include=None)
 
-        # invoke
-        client.content.find(include=None)
+        assert mock_get.call_count == 1
 
-        #  assert
+    @responses.activate
+    def test_conditions_are_sent_to_connect(self):
+        owner_guid = "a01792e3-2e67-402e-99af-be04a48da074"
+        mock_get = responses.get(
+            CONTENT_ENDPOINT,
+            json=load_mock("v1/content.json"),
+            match=[
+                matchers.query_param_matcher(
+                    {"name": "team-admin-dashboard", "owner_guid": owner_guid}
+                )
+            ],
+        )
+
+        client = Client("https://connect.example", "12345")
+        client.content.fetch(name="team-admin-dashboard", owner_guid=owner_guid)
+
         assert mock_get.call_count == 1
 
 
-class TestContentsFindBy:
+class TestContentFindBy:
     @responses.activate
     def test(self):
-        # behavior
         mock_get = responses.get(
-            "https://connect.example/__api__/v1/content",
+            CONTENT_ENDPOINT,
             json=load_mock("v1/content.json"),
+            match=[matchers.query_param_matcher({})],
         )
 
-        # setup
         client = Client("https://connect.example", "12345")
-
-        # invoke
         content = client.content.find_by(name="team-admin-dashboard")
 
-        # assert
         assert mock_get.call_count == 1
         assert content
         assert content["name"] == "team-admin-dashboard"
 
     @responses.activate
     def test_miss(self):
-        # behavior
-        mock_get = responses.get(
-            "https://connect.example/__api__/v1/content",
-            json=load_mock("v1/content.json"),
-        )
+        mock_get = responses.get(CONTENT_ENDPOINT, json=load_mock("v1/content.json"))
 
-        # setup
         client = Client("https://connect.example", "12345")
-
-        # invoke
         content = client.content.find_by(name="does-not-exist")
 
-        # assert
         assert mock_get.call_count == 1
         assert content is None
 
 
-class TestContentsFindOne:
+class TestContentFind:
     @responses.activate
     def test(self):
-        # behavior
         mock_get = responses.get(
-            "https://connect.example/__api__/v1/content",
-            json=load_mock("v1/content.json"),
-        )
-
-        # setup
-        client = Client("https://connect.example", "12345")
-
-        # invoke
-        content_item = client.content.find_one()
-
-        #  assert
-        assert mock_get.call_count == 1
-        assert content_item
-
-    @responses.activate
-    def test_owner_guid(self):
-        # data
-        owner_guid = "a01792e3-2e67-402e-99af-be04a48da074"
-
-        # behavior
-        mock_get = responses.get(
-            "https://connect.example/__api__/v1/content",
-            json=load_mock("v1/content.json"),
-        )
-
-        # setup
-        client = Client("https://connect.example", "12345")
-
-        # invoke
-        content_item = client.content.find_one(owner_guid=owner_guid)
-
-        #  assert
-        assert mock_get.call_count == 1
-        assert content_item
-        assert content_item["owner_guid"] == owner_guid
-
-    @responses.activate
-    def test_name(self):
-        # data
-        name = "team-admin-dashboard"
-
-        # behavior
-        mock_get = responses.get(
-            "https://connect.example/__api__/v1/content",
-            json=load_mock("v1/content.json"),
-        )
-
-        # setup
-        client = Client("https://connect.example", "12345")
-
-        # invoke
-        content_item = client.content.find_one(name=name)
-
-        #  assert
-        assert mock_get.call_count == 1
-        assert content_item
-        assert content_item["name"] == name
-
-    @responses.activate
-    def test_params_include_string(self):
-        # behavior
-        mock_get = responses.get(
-            "https://connect.example/__api__/v1/content",
-            json=load_mock("v1/content.json"),
-            match=[matchers.query_param_matcher({"include": "tags"})],
-        )
-
-        # setup
-        client = Client("https://connect.example", "12345")
-
-        # invoke
-        client.content.find_one(include="tags")
-
-        #  assert
-        assert mock_get.call_count == 1
-
-    @responses.activate
-    def test_params_include_none(self):
-        # behavior
-        mock_get = responses.get(
-            "https://connect.example/__api__/v1/content",
-            json=load_mock("v1/content.json"),
-            match=[matchers.query_param_matcher({})],
-        )
-
-        # setup
-        client = Client("https://connect.example", "12345")
-
-        # invoke
-        client.content.find_one(include=None)
-
-        #  assert
-        assert mock_get.call_count == 1
-
-
-class TestContentsGet:
-    @responses.activate
-    def test(self):
-        # All calls to get() should automatically include all available optional fields
-        responses.get(
-            "https://connect.example/__api__/v1/content/f2f37341-e21d-3d80-c698-a935ad614066",
-            json=load_mock("v1/content/f2f37341-e21d-3d80-c698-a935ad614066.json"),
+            f"{CONTENT_ENDPOINT}/{GUID}",
+            json=load_mock(f"v1/content/{GUID}.json"),
             match=[matchers.query_param_matcher({"include": "owner,tags,vanity_url"})],
         )
-        con = Client("https://connect.example", "12345")
-        get_one = con.content.get("f2f37341-e21d-3d80-c698-a935ad614066")
-        assert get_one["name"] == "Performance-Data-1671216053560"
 
+        client = Client("https://connect.example", "12345")
+        content = client.content.find(GUID)
 
-class TestContentCurrent:
+        assert mock_get.call_count == 1
+        assert content["name"] == "Performance-Data-1671216053560"
+
     @responses.activate
     def test_with_env_var(self, monkeypatch):
-        guid = "f2f37341-e21d-3d80-c698-a935ad614066"
-        monkeypatch.setenv("CONNECT_CONTENT_GUID", guid)
-
+        monkeypatch.setenv("CONNECT_CONTENT_GUID", GUID)
         responses.get(
-            f"https://connect.example/__api__/v1/content/{guid}",
-            json=load_mock(f"v1/content/{guid}.json"),
+            f"{CONTENT_ENDPOINT}/{GUID}",
+            json=load_mock(f"v1/content/{GUID}.json"),
             match=[matchers.query_param_matcher({"include": "owner,tags,vanity_url"})],
         )
-        c = Client("https://connect.example", "12345")
-        content_item = c.content.get()
-        assert content_item["guid"] == guid
+
+        client = Client("https://connect.example", "12345")
+
+        assert client.content.find()["guid"] == GUID
 
     def test_without_env_var(self, monkeypatch):
         monkeypatch.delenv("CONNECT_CONTENT_GUID", raising=False)
-        c = Client("https://connect.example", "12345")
+        client = Client("https://connect.example", "12345")
+
         with pytest.raises(
             RuntimeError, match="CONNECT_CONTENT_GUID environment variable is not set."
         ):
-            _ = c.content.get()
+            client.content.find()
 
 
-class TestContentsCount:
-    @responses.activate
-    def test(self):
-        responses.get(
-            "https://connect.example/__api__/v1/content",
-            json=load_mock("v1/content.json"),
+class TestUserContent:
+    user_url = f"https://connect.example/__api__/v1/users/{OWNER_GUID}"
+
+    def user_content(self):
+        responses.get(self.user_url, json=load_mock(f"v1/users/{OWNER_GUID}.json"))
+        # The context only holds a weak reference to its client.
+        self.client = Client("https://connect.example", "12345")
+        return self.client.users.find(OWNER_GUID).content
+
+    def mock_owned_content(self):
+        return responses.get(
+            CONTENT_ENDPOINT,
+            json=load_mock(f"v1/content?owner_guid={OWNER_GUID}.json"),
+            match=[matchers.query_param_matcher({"owner_guid": OWNER_GUID})],
         )
-        con = Client(api_key="12345", url="https://connect.example/")
-        count = con.content.count()
-        assert count == 3
+
+    @responses.activate
+    def test_reading_the_sequence_asks_for_the_users_content(self):
+        mock_get = self.mock_owned_content()
+
+        assert len(self.user_content()) == 1
+        assert mock_get.call_count == 1
+
+    @responses.activate
+    def test_fetch_cannot_widen_to_another_owner(self):
+        mock_get = self.mock_owned_content()
+
+        self.user_content().fetch(owner_guid="a01792e3-2e67-402e-99af-be04a48da074")
+
+        assert mock_get.call_count == 1
+
+    @responses.activate
+    def test_find_by_asks_for_the_users_content(self):
+        mock_get = self.mock_owned_content()
+
+        assert self.user_content().find_by(name="does-not-exist") is None
+        assert mock_get.call_count == 1
 
 
 class TestRender:
@@ -490,7 +452,7 @@ class TestRender:
 
         # setup
         c = Client("https://connect.example.com", "12345")
-        content = c.content.get(guid)
+        content = c.content.find(guid)
 
         # invoke
         task = content.render()
@@ -523,7 +485,7 @@ class TestRender:
 
         # setup
         c = Client("https://connect.example.com", "12345")
-        content = c.content.get(guid)
+        content = c.content.find(guid)
 
         # invoke
         with pytest.raises(ValueError):
@@ -547,7 +509,7 @@ class TestRender:
         )
 
         c = Client("https://connect.example.com", "12345")
-        content = c.content.get("f2f37341-e21d-3d80-c698-a935ad614066")
+        content = c.content.find("f2f37341-e21d-3d80-c698-a935ad614066")
         with pytest.raises(RuntimeError):
             content.render()
 
@@ -581,7 +543,7 @@ class TestRestart:
 
         # setup
         c = Client("https://connect.example.com", "12345")
-        content = c.content.get(guid)
+        content = c.content.find(guid)
 
         # invoke
         task = content.restart()
@@ -613,7 +575,7 @@ class TestRestart:
 
         # setup
         c = Client("https://connect.example.com", "12345")
-        content = c.content.get(guid)
+        content = c.content.find(guid)
 
         # invoke
         with pytest.raises(ValueError):
@@ -697,7 +659,7 @@ bottle==0.12.25
 
         # setup
         client = Client("https://connect.example", "12345")
-        content = client.content.get(guid)
+        content = client.content.find(guid)
 
         # invoke
         lockfile = content.get_lockfile()
@@ -727,7 +689,7 @@ bottle==0.12.25
 
         # setup
         client = Client("https://connect.example", "12345")
-        content = client.content.get(guid)
+        content = client.content.find(guid)
 
         # invoke & assert
         with pytest.raises(
@@ -764,7 +726,7 @@ bottle==0.12.25
 
         # setup
         client = Client("https://connect.example", "12345")
-        content = client.content.get(guid)
+        content = client.content.find(guid)
 
         # invoke & assert
         from posit.connect.errors import ClientError
@@ -801,7 +763,7 @@ bottle==0.12.25
 
         # setup
         client = Client("https://connect.example", "12345")
-        content = client.content.get(guid)
+        content = client.content.find(guid)
 
         # invoke & assert
         with pytest.raises(ValueError, match="Server response missing 'Generated-By' header"):
@@ -836,7 +798,7 @@ bottle==0.12.25
 
         # setup
         client = Client("https://connect.example", "12345")
-        content = client.content.get(guid)
+        content = client.content.find(guid)
 
         # invoke & assert
         with pytest.raises(ValueError, match="Failed to parse Python version"):
