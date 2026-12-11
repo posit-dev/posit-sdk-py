@@ -4,15 +4,13 @@ from __future__ import annotations
 
 from typing_extensions import TYPE_CHECKING, Any, Iterator, List, Mapping, MutableMapping, Optional
 
-from .resources import Resources
-
 if TYPE_CHECKING:
     from .context import Context
 
 
-class EnvVars(Resources, MutableMapping[str, Optional[str]]):
+class EnvVars(MutableMapping[str, Optional[str]]):
     def __init__(self, ctx: Context, content_guid: str) -> None:
-        super().__init__(ctx)
+        self._ctx = ctx
         self.content_guid = content_guid
 
     def __delitem__(self, key: str, /) -> None:
