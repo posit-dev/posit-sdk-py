@@ -183,9 +183,10 @@ class TestContentItem:
     def test_owner_field(self):
         me = self.client.me
         item = self.client.content.get(self.content["guid"])
-        assert item["owner"]["guid"] == me["guid"]
-        assert item["owner"]["username"] == me["username"]
-        assert "email" not in item["owner"]
+        if CONNECT_VERSION >= version.parse("2024.06.0"):
+            assert item["owner"]["guid"] == me["guid"]
+            assert item["owner"]["username"] == me["username"]
+            assert "email" not in item["owner"]
         assert item.owner["guid"] == me["guid"]
         assert item.owner["email"] == me["email"]
 
@@ -219,6 +220,10 @@ class TestContentItem:
     def test_oauth_associations(self):
         assert list(self.content.oauth.associations) == []
 
+    @pytest.mark.skipif(
+        CONNECT_VERSION <= version.parse("2024.04.1"),
+        reason="Python 3.12 not available",
+    )
     def test_deploy(self):
         content = self.client.content.create(name="example-deploy")
         try:
@@ -255,6 +260,10 @@ class TestContentItem:
         finally:
             content.destroy()
 
+    @pytest.mark.skipif(
+        CONNECT_VERSION < version.parse("2022.12.0"),
+        reason="Repository routes not implemented",
+    )
     def test_repository(self):
         content = self.client.content.create(name="example-repository")
         try:
