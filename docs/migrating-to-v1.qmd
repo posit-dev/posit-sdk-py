@@ -56,3 +56,21 @@ Removed: passing the identifier by name (`get(uid=...)`); pass it positionally. 
 Connect cannot list tasks, so `client.tasks` is not a sequence: it has `find` only, and cannot be iterated, indexed or measured.
 
 `Task` and `Tasks` are now types that describe a task and the tasks on a server. They can be used in type hints but cannot be constructed.
+
+## Schedules
+
+| Before | After |
+|---|---|
+| `content.schedule.find_one()` | `next(iter(content.schedule), None)`, or `content.schedule[0]` when a schedule is known to exist |
+| `content.schedule.delete()` | `for schedule in content.schedule: schedule.destroy()` |
+| `schedule.id`, `schedule.type`, `schedule.timezone` | `schedule["id"]`, `schedule["type"]`, `schedule["timezone"]` |
+
+Unchanged: `content.schedule.create(...)`, which still creates the schedule or updates the existing one, `schedule.rule` and `schedule.destroy()`. `variant.schedules` behaves the same as `content.schedule`.
+
+New: `content.schedule` is a sequence holding zero or one schedules, so it can be iterated, indexed and measured. It also has `fetch()`, `find(uid)` and `find_by(**conditions)`.
+
+`content.schedule` now returns a new sequence on every access, so it warns that the schedule API is experimental on every access and not only the first. A sequence held in a variable is a snapshot: after `create` or `destroy`, read `content.schedule` again to see the change. `create` itself always asks Connect whether a schedule exists, so it never duplicates one.
+
+Removed: `content.schedule.delete()` did nothing when the content was unscheduled and ignored a schedule that had already been removed. The loop above keeps the first behaviour; `schedule.destroy()` raises if the schedule is already gone.
+
+`Schedule` and `Schedules` are now types that describe a schedule and the schedule of a variant. They can be used in type hints but cannot be constructed.

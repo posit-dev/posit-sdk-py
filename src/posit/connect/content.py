@@ -31,7 +31,7 @@ from .oauth.associations import ContentItemAssociations
 from .permissions import Permissions
 from .repository import ContentItemRepositoryMixin
 from .resources import Active, BaseResource, Resources, _ResourceSequence
-from .schedules import Schedules
+from .schedules import Schedules, _Schedules
 from .tags import ContentItemTags
 from .vanities import VanityMixin
 from .variants import Variant, Variants
@@ -681,11 +681,17 @@ class ContentItem(Active, ContentItemRepositoryMixin, VanityMixin, BaseResource)
         return variants[0]
 
     @cached_property
-    def schedule(self) -> Schedules:
-        """Manager for the render schedule of the content's default variant.
+    def _schedule_variant(self) -> Variant:
+        return self._default_variant
 
-        The first access resolves the content's default variant, which requires a
-        request to the server; the result is cached on this content item.
+    @property
+    def schedule(self) -> Schedules:
+        """The render schedule of the content's default variant.
+
+        The sequence holds zero or one schedules. The first access resolves the
+        content's default variant, which requires a request to the server; the
+        variant is cached on this content item. Each access returns a new
+        sequence, which reads the schedule from the server on first use.
 
         Warnings
         --------
@@ -711,13 +717,14 @@ class ContentItem(Active, ContentItemRepositoryMixin, VanityMixin, BaseResource)
         content = client.content.get("CONTENT_GUID_HERE")
 
         # Read the current schedule, if any
-        schedule = content.schedule.find_one()
+        schedule = next(iter(content.schedule), None)
 
         # Render every Monday and Wednesday
         content.schedule.create(type="dayofweek", days=["monday", "wednesday"])
 
         # Remove the schedule
-        content.schedule.delete()
+        for schedule in content.schedule:
+            schedule.destroy()
         ```
         """
         if self["app_mode"] == "unknown":
@@ -730,13 +737,18 @@ class ContentItem(Active, ContentItemRepositoryMixin, VanityMixin, BaseResource)
                 f"Scheduling is not supported for this application mode: {self['app_mode']}. "
                 "Schedules require rendered content, such as R Markdown, Jupyter, or Quarto documents.",
             )
-        variant = self._default_variant
+        variant = self._schedule_variant
         warnings.warn(
             "The schedule API is experimental and may change in future releases.",
             FutureWarning,
             stacklevel=2,
         )
-        return Schedules(self._ctx, app_id=variant["app_id"], variant_id=variant["id"])
+        return _Schedules(
+            self._ctx,
+            f"variants/{variant['id']}/schedules",
+            app_id=variant["app_id"],
+            variant_id=variant["id"],
+        )
 
     @property
     def is_interactive(self) -> bool:
