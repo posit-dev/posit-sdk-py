@@ -2020,3 +2020,64 @@ def test_a_failed_tool_call_with_a_citation_tag_does_not_start_a_citation_check(
     message = _reply_for(_citation(DOCUMENT_A), [_turn(failed, _retrieval(DOCUMENT_A))])
 
     assert message["metadata"] == {"commons": {"provenance": "Untrusted"}}
+
+
+# ---- The caller's rules for one citation or verified result ---------------------------------------
+
+
+def _listed_verified(quote: str, source: str = "snapshot") -> list[dict[str, str]]:
+    raw = f"Fact\n\n{quote}"
+    message = _reply_for(raw, [_turn(_measure(_fact(quote, source)))])
+    return message["metadata"]["commons"].get("verifiedResults", [])
+
+
+@pytest.mark.parametrize(("emoji", "listed"), [(300, True), (301, False)])
+def test_quote_length_counts_utf16_units_like_the_caller(emoji: int, listed: bool):
+    # Each emoji is two UTF-16 units. The caller allows 600 units.
+    quote = "😀" * emoji
+
+    assert (_listed_verified(quote) != []) is listed
+
+
+@pytest.mark.parametrize(("emoji", "listed"), [(100, True), (101, False)])
+def test_source_length_counts_utf16_units_like_the_caller(emoji: int, listed: bool):
+    assert (_listed_verified(QUOTE, "😀" * emoji) != []) is listed
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        pytest.param("line one\nline two", id="newline"),
+        pytest.param("Revenue < 5 in total.", id="less-than"),
+        pytest.param("Revenue > 5 in total.", id="greater-than"),
+    ],
+)
+def test_a_quote_with_a_character_that_the_caller_bans_is_not_listed(quote: str):
+    assert _listed_verified(quote) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param("   ", id="blank"),
+        pytest.param(" 　", id="blank-unicode-spaces"),
+        pytest.param("two\nlines", id="newline"),
+        pytest.param("a<b", id="less-than"),
+        pytest.param("a>b", id="greater-than"),
+    ],
+)
+def test_a_source_that_the_caller_refuses_is_not_listed(source: str):
+    assert _listed_verified(QUOTE, source) == []
+
+
+def test_a_source_with_spaces_around_its_text_is_listed():
+    assert _listed_verified(QUOTE, " snapshot ") == [_fact(QUOTE, " snapshot ")]
+
+
+def test_the_cap_of_eight_applies_after_the_filter():
+    misses = [_fact(f"Not in the reply {number}.") for number in range(8)]
+    hit = _fact("Only this fact is in the reply.")
+
+    message = _reply_for(hit["quote"], [_turn(_measure(*misses, hit))])
+
+    assert message["metadata"]["commons"]["verifiedResults"] == [hit]

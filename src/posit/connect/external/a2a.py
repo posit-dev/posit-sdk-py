@@ -229,12 +229,20 @@ _FOLDS = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"', "–": "
 _MIN_QUOTE_LENGTH = 10
 _CITATION_SOURCE = "Retrieved Commons context"
 
-# The limits of the caller that reads a reply (Posit Assistant). It keeps at most this many
-# citations and verified results, and drops one with a longer quote or source. The server sends
-# no entry that the caller would drop, so the size of the metadata has a fixed bound.
+# The rules of the caller that reads a reply (Posit Assistant) for each citation and verified
+# result. They come from `tool-provenance.ts` in that project, and `_caller_accepts` holds them.
+# The caller keeps at most 8 entries of each kind. The server sends no entry that the caller would
+# drop, so the size of the metadata has a fixed bound.
 _MAX_EVIDENCE = 8
-_MAX_QUOTE_CHARS = 600
-_MAX_SOURCE_CHARS = 200
+_MAX_QUOTE_UNITS = 600
+_MAX_SOURCE_UNITS = 200
+_CALLER_BANNED = re.compile(r"[\r\n<>]")
+# The characters that JavaScript ``String.prototype.trim`` removes. Python ``str.strip`` removes
+# a different set, such as ``\x1c``, and keeps ``\ufeff``.
+_JS_WHITESPACE = (
+    "\t\n\x0b\x0c\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009"
+    "\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
+)
 
 # The caller cuts the text of a reply at 20,000 characters, and refuses a reply of more than 1 MiB.
 _DEFAULT_MAX_REPLY_CHARS = 20_000
@@ -378,9 +386,11 @@ def create_app(
     ``commons.citations`` and ``commons.verifiedResults``, each a list of at most 8 entries with a
     ``quote`` and a ``source``. An entry stays only when its quote is a whole paragraph of the reply
     text. The paragraph rule is the one that Posit Assistant uses: the text is split at each blank
-    line, and each paragraph is trimmed. A quote has at most 600 characters, and a source has at
-    most 200. With these limits the metadata cannot make a reply larger than 1 MiB, which Posit
-    Assistant refuses, as long as ``max_reply_chars`` is at most 20,000.
+    line, and each paragraph is trimmed. Posit Assistant also drops an entry that breaks its own
+    rules, so the server does not send one. A quote has 1 to 600 UTF-16 code units, and a source
+    has 1 to 200. A quote has no white space at its ends. A source is not blank. Neither has a
+    line break, ``<``, or ``>``. With these limits the metadata cannot make a reply larger than
+    1 MiB, which Posit Assistant refuses, as long as ``max_reply_chars`` is at most 20,000.
 
     The text of a reply has at most ``max_reply_chars`` characters, with the cut notice. A longer
     text is cut at the last paragraph break that leaves room for the notice. The notice is its own
@@ -905,15 +915,38 @@ def _whole_paragraphs(text: str) -> set[str]:
 
 
 def _supported(candidates: Sequence[_Evidence], paragraphs: set[str]) -> tuple[_Evidence, ...]:
-    """Return the first distinct candidates that fit the caller's limits and quote a paragraph."""
+    """Return the first distinct candidates that the caller accepts and that quote a paragraph.
+
+    The filter runs before the cap, so a candidate that the caller would drop never uses a place.
+    """
     supported = {
-        item: None
-        for item in candidates
-        if item.quote in paragraphs
-        and 0 < len(item.quote) <= _MAX_QUOTE_CHARS
-        and 0 < len(item.source) <= _MAX_SOURCE_CHARS
+        item: None for item in candidates if item.quote in paragraphs and _caller_accepts(item)
     }
     return tuple(supported)[:_MAX_EVIDENCE]
+
+
+def _caller_accepts(item: _Evidence) -> bool:
+    """Return whether the caller keeps an entry. This is the caller's rule for one entry.
+
+    A quote has 1 to 600 UTF-16 code units, which is what JavaScript counts, and has no leading or
+    trailing white space. A source has 1 to 200 units and is not blank. Neither has a carriage
+    return, a line feed, ``<``, or ``>``.
+    """
+    return (
+        0 < _utf16_units(item.quote) <= _MAX_QUOTE_UNITS
+        and _js_trim(item.quote) == item.quote
+        and 0 < _utf16_units(item.source) <= _MAX_SOURCE_UNITS
+        and _js_trim(item.source) != ""
+        and not _CALLER_BANNED.search(item.quote + item.source)
+    )
+
+
+def _utf16_units(text: str) -> int:
+    return len(text.encode("utf-16-le", errors="surrogatepass")) // 2
+
+
+def _js_trim(text: str) -> str:
+    return text.strip(_JS_WHITESPACE)
 
 
 def _verified_candidates(results: Sequence[_ToolOutput]) -> tuple[_Evidence, ...]:
