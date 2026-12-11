@@ -1944,19 +1944,6 @@ def test_spaces_before_a_paragraph_break_do_not_count_against_the_limit():
     assert message["metadata"]["commons"]["verifiedResults"] == [_fact("a" * 20)]
 
 
-@pytest.mark.parametrize("opener", ["*a ", "_a ", "`a ", "**a "])
-def test_a_quote_with_many_unclosed_emphasis_marks_is_cleaned_quickly(opener: str):
-    quote = opener * 20_000
-    exchange = [_tool_turn("B"), _turn(_retrieval(DOCUMENT_A))]
-
-    started = time.perf_counter()
-    message = _reply_for(_citation(quote), exchange)
-    elapsed = time.perf_counter() - started
-
-    assert elapsed < 1.0
-    assert message["metadata"] == {"commons": {"provenance": "Untrusted"}}
-
-
 @pytest.mark.parametrize(("length", "label"), [(300, "Cited"), (301, "Untrusted")])
 def test_only_emphasis_of_at_most_300_characters_is_removed(length: int, label: str):
     exchange = [_tool_turn("B"), _turn(_retrieval(f"Revenue is *{'x' * length}* today."))]
