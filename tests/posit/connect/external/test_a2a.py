@@ -1980,3 +1980,40 @@ def test_skill_built_from_the_exported_type_is_listed_on_the_card():
         card = client.get(CARD_PATH).json()
 
     assert [(item["id"], item["name"]) for item in card["skills"]] == [("count", "Count")]
+
+
+def _debug_messages(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == LOGGER_NAME and record.levelno == logging.DEBUG
+    ]
+
+
+@pytest.mark.parametrize(
+    "exchange",
+    [
+        pytest.param([], id="no-turns"),
+        pytest.param([_turn(SimpleNamespace(text="Answer."))], id="content-without-extra"),
+        pytest.param([_turn(SimpleNamespace(extra=None))], id="extra-is-none"),
+        pytest.param([_turn(SimpleNamespace(extra="A"))], id="extra-is-not-a-mapping"),
+    ],
+)
+def test_turns_without_readable_tool_results_log_why_the_answer_is_untrusted(
+    exchange: list[Any], caplog: pytest.LogCaptureFixture
+):
+    with caplog.at_level(logging.DEBUG, logger=LOGGER_NAME):
+        message = _reply_for("Answer.", exchange)
+
+    assert message["metadata"] == {"commons": {"provenance": "Untrusted"}}
+    [line] = [text for text in _debug_messages(caplog) if "tool result" in text]
+    assert "Untrusted" in line
+
+
+def test_turns_with_a_readable_tool_result_log_nothing_about_tool_results(
+    caplog: pytest.LogCaptureFixture,
+):
+    with caplog.at_level(logging.DEBUG, logger=LOGGER_NAME):
+        _reply_for("Answer.", _exchange("A"))
+
+    assert [text for text in _debug_messages(caplog) if "tool result" in text] == []

@@ -15,7 +15,8 @@ Tool results
 ------------
 The server reads three keys in the ``extra`` mapping of the tool results that a turn added. This
 list is the whole contract. A result that lacks a key is not an error. The server then treats the
-result as if it carried no evidence.
+result as if it carried no evidence. When an exchange has no tool result with an ``extra``
+mapping, the server logs one debug line, so that you can see why the answer is Untrusted.
 
 ``commons_tag``
     A ``str``: ``"A"`` or ``"B"``. ``"A"`` means that the result comes from a trusted calculation.
@@ -99,6 +100,7 @@ from collections.abc import (
     Awaitable,
     Callable,
     Iterator,
+    Mapping,
     Sequence,
 )
 from contextlib import asynccontextmanager
@@ -106,7 +108,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from typing_extensions import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol
+from typing_extensions import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol, cast
 
 from ._a2a_request import A2ARequest, _request_scope, current_request, visitor_guid_from_token
 
@@ -168,6 +170,9 @@ __all__ = [
     "Agent",
     "AgentFactory",
     "AgentSkill",
+    "ToolRequest",
+    "ToolResult",
+    "Turn",
     "create_app",
     "current_request",
 ]
@@ -264,6 +269,52 @@ _COMMONS_TAGS = re.compile(
 _BLANK_LINE = re.compile(r"\n\s*\n")
 
 
+class ToolRequest(Protocol):
+    """The call that a tool result answers."""
+
+    @property
+    def name(self) -> str:
+        """The name of the tool that the model called, such as ``search_context``."""
+        ...
+
+
+class ToolResult(Protocol):
+    """A tool result in a turn, as the server reads it for the label of an answer.
+
+    The server reads these fields without assuming that they exist. A content that has no
+    ``extra`` mapping is not a tool result for the server, and a missing ``request`` or ``error``
+    makes the result count for nothing. The Protocol is for type checkers only.
+    """
+
+    @property
+    def extra(self) -> Mapping[str, Any] | None:
+        """The keys that tools write. See "Tool results" in the module documentation."""
+        ...
+
+    @property
+    def request(self) -> ToolRequest:
+        """The call that made this result."""
+        ...
+
+    @property
+    def error(self) -> BaseException | None:
+        """The error of a failed call, or None when the call succeeded."""
+        ...
+
+
+class Turn(Protocol):
+    """One turn of a conversation."""
+
+    @property
+    def contents(self) -> Sequence[object]:
+        """The contents of the turn: text, tool requests and tool results.
+
+        The type is wide because a turn mixes kinds of content. The server uses the ones that
+        match `ToolResult`.
+        """
+        ...
+
+
 class Agent(Protocol):
     """The part of a Commons agent that the A2A server uses.
 
@@ -276,7 +327,7 @@ class Agent(Protocol):
         """Answer a question and return the answer as a stream of chunks."""
         ...
 
-    def get_turns(self) -> Sequence[Any]:
+    def get_turns(self) -> Sequence[Turn]:
         """Return the conversation's turns, in order."""
         ...
 
@@ -777,12 +828,13 @@ class _CommonsExecutor(AgentExecutor):
                 chunks = [chunk async for chunk in stream]
                 exchange = agent.get_turns()[before:]
         raw = "".join(chunk for chunk in chunks if isinstance(chunk, str))
-        provenance, citations = _checked_citations(exchange, raw)
+        results = _tool_results(exchange)
+        provenance, citations = _checked_citations(results, raw)
         return _Answer(
             text=_visible_text(raw, citations),
             provenance=provenance,
             citations=tuple(_Evidence(quote, _CITATION_SOURCE) for _, _, quote in citations),
-            verified_results=_verified_candidates(exchange),
+            verified_results=_verified_candidates(results),
         )
 
 
@@ -885,41 +937,40 @@ def _supported(candidates: Sequence[_Evidence], paragraphs: set[str]) -> tuple[_
     return tuple(supported)[:_MAX_EVIDENCE]
 
 
-def _verified_candidates(turns: Sequence[Any]) -> tuple[_Evidence, ...]:
-    """Return the facts that the successful, trusted measure calls of the turns list.
+def _verified_candidates(results: Sequence[ToolResult]) -> tuple[_Evidence, ...]:
+    """Return the facts that the successful, trusted measure calls of the exchange list.
 
     Only a ``call_measure`` result that has no error and carries the trusted tag counts. An item
     that is not a mapping with a string ``quote`` and a string ``source`` is skipped.
     """
     found: list[_Evidence] = []
-    for turn in turns:
-        for content in turn.contents:
-            extra = getattr(content, "extra", None) or {}
-            if (
-                getattr(getattr(content, "request", None), "name", None) != _MEASURE_TOOL
-                or getattr(content, "error", None) is not None
-                or extra.get(_TAG_EXTRA_KEY) != _TRUSTED_TAG
-            ):
+    for result in results:
+        extra = result.extra or {}
+        if (
+            _tool_name(result) != _MEASURE_TOOL
+            or getattr(result, "error", None) is not None
+            or extra.get(_TAG_EXTRA_KEY) != _TRUSTED_TAG
+        ):
+            continue
+        listed = extra.get(_VERIFIED_RESULTS_KEY)
+        if not isinstance(listed, list):
+            continue
+        for item in listed:
+            if not isinstance(item, dict):
                 continue
-            listed = extra.get(_VERIFIED_RESULTS_KEY)
-            if not isinstance(listed, list):
-                continue
-            for item in listed:
-                if not isinstance(item, dict):
-                    continue
-                quote, source = item.get("quote"), item.get("source")
-                if isinstance(quote, str) and isinstance(source, str):
-                    found.append(_Evidence(quote, source))
+            quote, source = item.get("quote"), item.get("source")
+            if isinstance(quote, str) and isinstance(source, str):
+                found.append(_Evidence(quote, source))
     return tuple(found)
 
 
 _CitationSpan = tuple[int, int, str]
 
 
-def _checked_citations(turns: Sequence[Any], raw: str) -> tuple[str, list[_CitationSpan]]:
+def _checked_citations(results: Sequence[ToolResult], raw: str) -> tuple[str, list[_CitationSpan]]:
     """Return the label of one exchange, and the citations in its answer that verified.
 
-    The turns are the ones the exchange added, read after its stream ends. A B tag on a tool result
+    The results are the tool results that the exchange added, read after its stream ends. A B tag on a tool result
     makes the answer Cited when every citation verifies, and Untrusted otherwise. An A tag alone
     makes the answer Trusted. The answer text matters only through its citations, and those are
     checked against the documents that the exchange retrieved.
@@ -927,10 +978,10 @@ def _checked_citations(turns: Sequence[Any], raw: str) -> tuple[str, list[_Citat
     Each citation is a start position, an end position, and the matched wording of its source.
     The list is empty unless the label is Cited.
     """
-    tags = _tool_tags(turns)
+    tags = _tool_tags(results)
     if _CITATION_TAG not in tags:
         return (_TRUSTED if _TRUSTED_TAG in tags else _UNTRUSTED), []
-    documents = _retrieved_texts(turns)
+    documents = _retrieved_texts(results)
     matches: list[_CitationSpan] = []
     for start, end, quote in _citation_spans(raw):
         matched = _matched_source(quote, documents)
@@ -967,31 +1018,21 @@ def _quote_of(body: str) -> str | None:
     return "\n".join(_CITATION_QUOTE.sub("", line) for line in kept)
 
 
-def _retrieved_texts(turns: Sequence[Any]) -> list[str]:
-    """Return the cleaned text of each successful retrieval call in the turns.
+def _retrieved_texts(results: Sequence[ToolResult]) -> list[str]:
+    """Return the cleaned text of each successful retrieval call in the exchange.
 
     The text is the ``commons_context_text`` of the result. The result's own value is not used,
     because Commons ends it with an instruction to the model, which is not retrieved context.
     A result without the key, or with a value that is not a string, is no evidence.
     """
     texts: list[str] = []
-    for turn in turns:
-        for content in turn.contents:
-            if not _is_retrieval_result(content):
-                continue
-            document = (getattr(content, "extra", None) or {}).get(_CONTEXT_TEXT_KEY)
-            if isinstance(document, str):
-                texts.append(_clean(document))
+    for result in results:
+        if _tool_name(result) != _RETRIEVAL_TOOL or getattr(result, "error", None) is not None:
+            continue
+        document = (result.extra or {}).get(_CONTEXT_TEXT_KEY)
+        if isinstance(document, str):
+            texts.append(_clean(document))
     return texts
-
-
-def _is_retrieval_result(content: Any) -> bool:
-    """Return whether a content is a successful result of the retrieval tool."""
-    request = getattr(content, "request", None)
-    return (
-        getattr(request, "name", None) == _RETRIEVAL_TOOL
-        and getattr(content, "error", None) is None
-    )
 
 
 def _matched_source(quote: str | None, documents: Sequence[str]) -> str | None:
@@ -1017,19 +1058,38 @@ def _clean(text: str) -> str:
     return _WHITESPACE.sub(" ", _EMPHASIS.sub(r"\2", text)).strip()
 
 
-def _tool_tags(turns: Sequence[Any]) -> set[str]:
-    """Return the string tags that the turns' contents carry in their ``extra`` mappings.
+def _tool_results(turns: Sequence[Turn]) -> list[ToolResult]:
+    """Return the contents of the turns that are tool results the server can read.
 
-    Only tool results carry the key. A tag that is not a string is ignored.
+    A content counts when it has an ``extra`` mapping. The reads are tolerant, so an agent whose
+    turns do not match the Protocols gets the label Untrusted and does not fail. The debug log
+    says why.
     """
-    tags: set[str] = set()
-    for turn in turns:
-        for content in turn.contents:
-            extra = getattr(content, "extra", None) or {}
-            value = extra.get(_TAG_EXTRA_KEY)
-            if isinstance(value, str):
-                tags.add(value)
-    return tags
+    results = [
+        cast("ToolResult", content)
+        for turn in turns
+        for content in turn.contents
+        if isinstance(getattr(content, "extra", None), Mapping)
+    ]
+    if not results:
+        logger.debug(
+            "The exchange has no tool result with an extra mapping, so no tag was read "
+            "and the answer is labelled Untrusted."
+        )
+    return results
+
+
+def _tool_name(result: ToolResult) -> object:
+    return getattr(getattr(result, "request", None), "name", None)
+
+
+def _tool_tags(results: Sequence[ToolResult]) -> set[str]:
+    """Return the string tags that the tool results carry in their ``extra`` mappings.
+
+    A tag that is not a string is ignored.
+    """
+    tags = ((result.extra or {}).get(_TAG_EXTRA_KEY) for result in results)
+    return {tag for tag in tags if isinstance(tag, str)}
 
 
 def _badge_html(label: str) -> str:
