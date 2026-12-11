@@ -1,108 +1,158 @@
-from unittest.mock import Mock
-
 import responses
-from responses.matchers import json_params_matcher
+from responses.matchers import json_params_matcher, query_param_matcher
 
 from posit import connect
-from posit.connect.vanities import Vanities, Vanity, VanityMixin
+
+from .api import load_mock
+
+BASE_URL = "https://connect.example/__api__"
+CONTENT_GUID = "f2f37341-e21d-3d80-c698-a935ad614066"
+VANITY_URL = f"{BASE_URL}/v1/content/{CONTENT_GUID}/vanity"
+VANITY = {
+    "content_guid": CONTENT_GUID,
+    "path": "/my-dashboard/",
+    "created_time": "2024-01-01T00:00:00Z",
+}
+OTHER_VANITY = {
+    "content_guid": "8ce6eaca-60af-4c2f-93a0-f5f3cddf5ee5",
+    "path": "/other/",
+    "created_time": "2024-01-02T00:00:00Z",
+}
+
+
+def content_item(client: connect.Client):
+    responses.get(
+        f"{BASE_URL}/v1/content/{CONTENT_GUID}",
+        json=load_mock(f"v1/content/{CONTENT_GUID}.json"),
+        match=[query_param_matcher({"include": "owner,tags,vanity_url"})],
+    )
+    return client.content.get(CONTENT_GUID)
+
+
+class TestVanities:
+    @responses.activate
+    def test_reading_sends_one_get_request(self):
+        mock_get = responses.get(f"{BASE_URL}/v1/vanities", json=[VANITY, OTHER_VANITY])
+
+        c = connect.Client("https://connect.example", "12345")
+        vanities = c.vanities
+
+        assert len(vanities) == 2
+        assert vanities[0] == VANITY
+        assert [vanity["path"] for vanity in vanities] == ["/my-dashboard/", "/other/"]
+        assert mock_get.call_count == 1
+
+        assert len(c.vanities) == 2
+        assert mock_get.call_count == 2
+
+    @responses.activate
+    def test_fetch(self):
+        mock_get = responses.get(f"{BASE_URL}/v1/vanities", json=[VANITY, OTHER_VANITY])
+
+        c = connect.Client("https://connect.example", "12345")
+
+        assert list(c.vanities.fetch()) == [VANITY, OTHER_VANITY]
+        assert mock_get.call_count == 1
+
+    @responses.activate
+    def test_find_by(self):
+        responses.get(f"{BASE_URL}/v1/vanities", json=[VANITY, OTHER_VANITY])
+
+        c = connect.Client("https://connect.example", "12345")
+
+        assert c.vanities.find_by(path="/other/") == OTHER_VANITY
+        assert c.vanities.find_by(path="/missing/") is None
 
 
 class TestVanityDestroy:
     @responses.activate
-    def test_destroy_sends_delete_request(self):
-        content_guid = "8ce6eaca-60af-4c2f-93a0-f5f3cddf5ee5"
-        base_url = "https://connect.example/__api__"
-        endpoint = f"{base_url}/v1/content/{content_guid}/vanity"
-        mock_delete = responses.delete(endpoint)
+    def test_destroy_sends_delete_request_to_the_content_item(self):
+        responses.get(f"{BASE_URL}/v1/vanities", json=[VANITY, OTHER_VANITY])
+        mock_delete = responses.delete(
+            f"{BASE_URL}/v1/content/{OTHER_VANITY['content_guid']}/vanity"
+        )
 
         c = connect.Client("https://connect.example", "12345")
-        vanity = Vanity(c._ctx, content_guid=content_guid, path=Mock(), created_time=Mock())
-
-        vanity.destroy()
+        c.vanities[1].destroy()
 
         assert mock_delete.call_count == 1
 
+
+class TestContentItemVanity:
     @responses.activate
-    def test_destroy_calls_after_destroy_callback(self):
-        content_guid = "8ce6eaca-60af-4c2f-93a0-f5f3cddf5ee5"
-        base_url = "https://connect.example/__api__"
-        endpoint = f"{base_url}/v1/content/{content_guid}/vanity"
-        responses.delete(endpoint)
+    def test_vanity_getter_returns_path(self):
+        mock_get = responses.get(VANITY_URL, json=VANITY)
 
         c = connect.Client("https://connect.example", "12345")
-        after_destroy = Mock()
-        vanity = Vanity(
-            c._ctx,
-            after_destroy=after_destroy,
-            content_guid=content_guid,
-            path=Mock(),
-            created_time=Mock(),
-        )
+        content = content_item(c)
 
-        vanity.destroy()
-
-        assert after_destroy.call_count == 1
-
-
-class TestVanitiesAll:
-    @responses.activate
-    def test_all_sends_get_request(self):
-        base_url = "https://connect.example/__api__"
-        endpoint = f"{base_url}/v1/vanities"
-        mock_get = responses.get(endpoint, json=[])
-
-        c = connect.Client("https://connect.example", "12345")
-        vanities = Vanities(c._ctx)
-
-        vanities.all()
-
-        assert mock_get.call_count == 1
-
-
-class TestVanityMixin:
-    @responses.activate
-    def test_vanity_getter_returns_vanity(self):
-        guid = "8ce6eaca-60af-4c2f-93a0-f5f3cddf5ee5"
-        base_url = "https://connect.example/__api__"
-        endpoint = f"{base_url}/v1/content/{guid}/vanity"
-        mock_get = responses.get(endpoint, json={"content_guid": guid, "path": "my-dashboard"})
-
-        c = connect.Client("https://connect.example", "12345")
-        content = VanityMixin(c._ctx, guid=guid)
-
-        assert content.vanity == "my-dashboard"
+        assert content.vanity == "/my-dashboard/"
+        assert content.vanity == "/my-dashboard/"
         assert mock_get.call_count == 1
 
     @responses.activate
-    def test_vanity_setter_with_string(self):
-        guid = "8ce6eaca-60af-4c2f-93a0-f5f3cddf5ee5"
-        base_url = "https://connect.example/__api__"
-        endpoint = f"{base_url}/v1/content/{guid}/vanity"
-        path = "example"
+    def test_vanity_getter_returns_none_when_missing(self):
+        responses.get(VANITY_URL, status=404, json={"code": 4, "error": "Not found"})
+
+        c = connect.Client("https://connect.example", "12345")
+        content = content_item(c)
+
+        assert content.vanity is None
+
+    @responses.activate
+    def test_vanity_setter(self):
         mock_put = responses.put(
-            endpoint,
-            json={"content_guid": guid, "path": path},
-            match=[json_params_matcher({"path": path})],
+            VANITY_URL,
+            json=VANITY,
+            match=[json_params_matcher({"path": "my-dashboard"})],
         )
 
         c = connect.Client("https://connect.example", "12345")
-        content = VanityMixin(c._ctx, guid=guid)
-        content.vanity = path
-        assert content.vanity == path
+        content = content_item(c)
+        content.vanity = "my-dashboard"
 
+        assert content.vanity == "/my-dashboard/"
         assert mock_put.call_count == 1
 
     @responses.activate
     def test_vanity_deleter(self):
-        guid = "8ce6eaca-60af-4c2f-93a0-f5f3cddf5ee5"
-        base_url = "https://connect.example/__api__"
-        endpoint = f"{base_url}/v1/content/{guid}/vanity"
-        mock_delete = responses.delete(endpoint)
+        mock_get = responses.get(VANITY_URL, json=VANITY)
+        mock_delete = responses.delete(VANITY_URL)
 
         c = connect.Client("https://connect.example", "12345")
-        content = VanityMixin(c._ctx, guid=guid)
-        content._vanity = Vanity(c._ctx, path=Mock(), content_guid=guid, created_time=Mock())
+        content = content_item(c)
         del content.vanity
 
-        assert content._vanity is None
+        assert mock_delete.call_count == 1
+
+        # The cached vanity is dropped, so the next read asks Connect again.
+        assert content.vanity == "/my-dashboard/"
+        assert mock_get.call_count == 2
+
+    @responses.activate
+    def test_create_vanity(self):
+        mock_put = responses.put(
+            VANITY_URL,
+            json=VANITY,
+            match=[json_params_matcher({"path": "my-dashboard", "force": True})],
+        )
+
+        c = connect.Client("https://connect.example", "12345")
+        vanity = content_item(c).create_vanity(path="my-dashboard", force=True)
+
+        assert vanity == VANITY
+        assert mock_put.call_count == 1
+
+    @responses.activate
+    def test_find_vanity(self):
+        mock_get = responses.get(VANITY_URL, json=VANITY)
+        mock_delete = responses.delete(VANITY_URL)
+
+        c = connect.Client("https://connect.example", "12345")
+        vanity = content_item(c).find_vanity()
+
+        assert vanity == VANITY
+        assert mock_get.call_count == 1
+
+        vanity.destroy()
         assert mock_delete.call_count == 1

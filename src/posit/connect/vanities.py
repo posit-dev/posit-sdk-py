@@ -1,13 +1,34 @@
 """Vanity URL resources."""
 
-from typing_extensions import Callable, List, NotRequired, Optional, Required, TypedDict, Unpack
+from __future__ import annotations
 
-from .context import Context
+from typing_extensions import (
+    TYPE_CHECKING,
+    Callable,
+    Iterable,
+    NotRequired,
+    Optional,
+    Protocol,
+    Required,
+    TypedDict,
+    Unpack,
+    runtime_checkable,
+)
+
 from .errors import ClientError
-from .resources import BaseResource, Resources
+from .resources import (
+    BaseResource,
+    Resource,
+    ResourceSequence,
+    _Destroyable,
+    _ResourceSequence,
+)
+
+if TYPE_CHECKING:
+    from .context import Context
 
 
-class Vanity(BaseResource):
+class Vanity(Resource, Protocol):
     """A vanity resource.
 
     Vanities maintain custom URL paths assigned to content.
@@ -43,42 +64,8 @@ class Vanity(BaseResource):
     - `/content`
     """
 
-    AfterDestroyCallback = Callable[[], None]
-
-    class VanityAttributes(TypedDict):
-        """Vanity attributes."""
-
-        path: Required[str]
-        content_guid: Required[str]
-        created_time: Required[str]
-
-    def __init__(
-        self,
-        /,
-        ctx: Context,
-        *,
-        after_destroy: Optional[AfterDestroyCallback] = None,
-        **kwargs: Unpack[VanityAttributes],
-    ):
-        """Initialize a Vanity.
-
-        Parameters
-        ----------
-        ctx : Context
-        after_destroy : AfterDestroyCallback, optional
-            Called after the Vanity is successfully destroyed, by default None
-        """
-        super().__init__(ctx, **kwargs)
-        self._after_destroy = after_destroy
-        self._content_guid = kwargs["content_guid"]
-
     def destroy(self) -> None:
         """Destroy the vanity.
-
-        Raises
-        ------
-        ValueError
-            If the foreign unique identifier is missing or its value is `None`.
 
         Warnings
         --------
@@ -88,31 +75,83 @@ class Vanity(BaseResource):
         ----
         This action requires administrator privileges.
         """
-        path = f"v1/content/{self._content_guid}/vanity"
-        self._ctx.client.delete(path)
+        ...
 
+
+@runtime_checkable
+class Vanities(ResourceSequence[Vanity], Protocol):
+    """The vanities on a Connect server.
+
+    Connect creates and finds a vanity through its content item, so this sequence only reads.
+
+    Notes
+    -----
+    Reading the vanities requires administrator privileges.
+    """
+
+    def fetch(self) -> Iterable[Vanity]:
+        """Fetch all vanities.
+
+        Returns
+        -------
+        Iterable[Vanity]
+        """
+        ...
+
+    def find_by(
+        self,
+        *,
+        path: str = ...,
+        content_guid: str = ...,
+        created_time: str = ...,
+    ) -> Vanity | None:
+        """Find the first vanity matching the specified conditions.
+
+        There is no implied ordering, so if order matters, you should specify it yourself.
+
+        Parameters
+        ----------
+        path : str, not required
+            The vanity path, with its leading and trailing slashes (e.g., '/my-dashboard/').
+        content_guid : str, not required
+            The unique identifier of the content item the vanity is assigned to.
+        created_time : str, not required
+            RFC3339 timestamp indicating when the vanity was created.
+
+        Returns
+        -------
+        Vanity | None
+            The first vanity matching the conditions, or `None` if no match is found.
+        """
+        ...
+
+
+def _vanity_path(content_guid: str) -> str:
+    return f"v1/content/{content_guid}/vanity"
+
+
+class _Vanity(_Destroyable, Vanity):
+    _after_destroy: Optional[Callable[[], None]] = None
+
+    def __init__(self, ctx: Context, path: str, /, **attributes) -> None:
+        # A vanity has a field named `path`, which the base initializer would
+        # take as the endpoint path.
+        self._ctx = ctx
+        self._path = path
+        dict.__init__(self, **attributes)
+
+    def destroy(self) -> None:
+        super().destroy()
         if self._after_destroy:
             self._after_destroy()
 
 
-class Vanities(Resources):
-    """Manages a collection of vanities."""
+class _Vanities(_ResourceSequence, Vanities):
+    _resource_class = _Vanity
 
-    def all(self) -> List[Vanity]:
-        """Retrieve all vanities.
-
-        Returns
-        -------
-        List[Vanity]
-
-        Notes
-        -----
-        This action requires administrator privileges.
-        """
-        path = "v1/vanities"
-        response = self._ctx.client.get(path)
-        results = response.json()
-        return [Vanity(self._ctx, **result) for result in results]
+    def _to_resource(self, result: dict) -> _Vanity:
+        # Connect addresses a vanity through its content item, not under the sequence's path.
+        return _Vanity(self._ctx, _vanity_path(result[self._uid]), **result)
 
 
 class VanityMixin(BaseResource):
@@ -126,7 +165,7 @@ class VanityMixin(BaseResource):
     def __init__(self, ctx: Context, **kwargs: Unpack[HasGuid]):
         super().__init__(ctx, **kwargs)
         self._content_guid = kwargs["guid"]
-        self._vanity: Optional[Vanity] = None
+        self._vanity: Optional[_Vanity] = None
 
     @property
     def vanity(self) -> Optional[str]:
@@ -135,7 +174,7 @@ class VanityMixin(BaseResource):
             return self._vanity["path"]
 
         try:
-            self._vanity = self.find_vanity()
+            self._vanity = self._find_vanity()
             self._vanity._after_destroy = self.reset_vanity
             return self._vanity["path"]
         except ClientError as e:
@@ -160,7 +199,7 @@ class VanityMixin(BaseResource):
         --------
         create_vanity
         """
-        self._vanity = self.create_vanity(path=value)
+        self._vanity = self._create_vanity(path=value)
         self._vanity._after_destroy = self.reset_vanity
 
     @vanity.deleter
@@ -216,10 +255,7 @@ class VanityMixin(BaseResource):
         --------
         If setting force=True, the destroy operation performed on the other vanity is irreversible.
         """
-        path = f"v1/content/{self._content_guid}/vanity"
-        response = self._ctx.client.put(path, json=kwargs)
-        result = response.json()
-        return Vanity(self._ctx, **result)
+        return self._create_vanity(**kwargs)
 
     def find_vanity(self) -> Vanity:
         """Find the vanity.
@@ -228,7 +264,15 @@ class VanityMixin(BaseResource):
         -------
         Vanity
         """
-        path = f"v1/content/{self._content_guid}/vanity"
-        response = self._ctx.client.get(path)
-        result = response.json()
-        return Vanity(self._ctx, **result)
+        return self._find_vanity()
+
+    def _create_vanity(self, **kwargs: Unpack[CreateVanityRequest]) -> _Vanity:
+        response = self._ctx.client.put(_vanity_path(self._content_guid), json=kwargs)
+        return self._to_vanity(response.json())
+
+    def _find_vanity(self) -> _Vanity:
+        response = self._ctx.client.get(_vanity_path(self._content_guid))
+        return self._to_vanity(response.json())
+
+    def _to_vanity(self, result: dict) -> _Vanity:
+        return _Vanity(self._ctx, _vanity_path(self._content_guid), **result)
