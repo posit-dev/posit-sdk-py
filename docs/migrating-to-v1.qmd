@@ -202,3 +202,18 @@ New: the variants of a content item are a sequence, so they can be iterated, ind
 Connect has no endpoint this SDK uses to create, update or destroy a variant, so the sequence has no `create` and a variant has no `update` or `destroy`.
 
 `Variant` and `Variants` are now types that describe a variant and the variants of a content item. They can be used in type hints but cannot be constructed.
+
+## System
+
+| Before | After |
+|---|---|
+| `client.system.caches.runtime.find()` | `client.system.caches.runtime`, or `client.system.caches.runtime.fetch()` |
+| `isinstance(cache, SystemRuntimeCache)` | Not supported; `SystemRuntimeCache` is a type hint only |
+
+Unchanged: `cache.destroy()` and `cache.destroy(dry_run=True)`, and destroying a cache by its fields with `client.system.caches.runtime.destroy(language=..., version=..., image_name=..., dry_run=...)`. Both still return a task, or `None` for a dry run.
+
+New: reading `client.system.caches.runtime` as a sequence (iteration, indexing and `len`), and `client.system.caches.runtime.find_by(**conditions)`, for example `find_by(language="Python", version="3.12.5")`.
+
+Removed: `client.system.caches.runtime.find()`, which returned a list. A runtime cache has no identifier in Connect and cannot be created through the API, so `client.system.caches.runtime` has no `find` or `create`. `fetch()` returns an iterable, not a list; wrap it in `list()` if you need to index it or take its length.
+
+`System`, `SystemCaches`, `SystemRuntimeCache` and `SystemRuntimeCaches` are now types that describe the system namespace, a runtime cache and the runtime caches on a server. They can be used in type hints but cannot be constructed.
