@@ -145,7 +145,7 @@ external = [
 ]
 git = ["pre-commit"]
 lint = ["ruff<0.18", "pyright"]
-test = ["httpx", "rsconnect-python", "responses", "pytest", "pyjson5"]
+test = ["httpx", "opentelemetry-sdk", "rsconnect-python", "responses", "pytest", "pyjson5"]
 # Default install group by `uv`: `dev`
 dev = [
     { include-group = "build" },
