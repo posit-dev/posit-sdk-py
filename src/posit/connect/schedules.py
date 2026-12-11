@@ -360,7 +360,7 @@ class Schedules(ResourceSequence[Schedule], Protocol):
         from posit import connect
 
         client = connect.Client()
-        content = client.content.get("CONTENT_GUID_HERE")
+        content = client.content.find("CONTENT_GUID_HERE")
 
         # Render every Monday and Wednesday at the current time of day
         content.schedule.create(

@@ -21,7 +21,7 @@ from typing_extensions import (
 )
 
 from . import me
-from .content import Content
+from .content import Content, _Content
 from .resources import Resource, ResourceSequence, _PaginatedResourceSequence, _Updatable
 
 if TYPE_CHECKING:
@@ -445,7 +445,7 @@ class Users(ResourceSequence[User], Protocol):
 class _User(_Updatable, User):
     @property
     def content(self) -> Content:
-        return Content(self._ctx, owner_guid=self["guid"])
+        return _Content(self._ctx, "v1/content", owner_guid=self["guid"])
 
     @property
     def groups(self) -> UserGroups:

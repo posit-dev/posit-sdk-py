@@ -28,7 +28,7 @@ def content_item(client: connect.Client):
         json=load_mock(f"v1/content/{CONTENT_GUID}.json"),
         match=[query_param_matcher({"include": "owner,tags,vanity_url"})],
     )
-    return client.content.get(CONTENT_GUID)
+    return client.content.find(CONTENT_GUID)
 
 
 class TestVanities:

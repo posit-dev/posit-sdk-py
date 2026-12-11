@@ -23,7 +23,7 @@ def _content(client: Client):
         f"https://connect.example.com/__api__/v1/content/{GUID}",
         json=load_mock(f"v1/content/{GUID}.json"),
     )
-    return client.content.get(GUID)
+    return client.content.find(GUID)
 
 
 def _variants(client):

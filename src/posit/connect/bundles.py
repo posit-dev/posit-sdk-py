@@ -170,7 +170,7 @@ class Bundles(ResourceSequence[Bundle], Protocol):
         Examples
         --------
         >>> client = connect.Client()
-        >>> content = client.content.get(guid)
+        >>> content = client.content.find(guid)
         >>> bundle = content.bundles.active()
         """
         ...

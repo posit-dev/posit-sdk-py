@@ -15,7 +15,7 @@ class TestTags:
         cls.contentA.destroy()
         cls.contentB.destroy()
         cls.contentC.destroy()
-        assert len(cls.client.content.find()) == 0
+        assert len(cls.client.content) == 0
 
     def test_tags(self):
         tags = self.client.tags

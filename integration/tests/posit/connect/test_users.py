@@ -130,16 +130,16 @@ class TestUserContent:
     @classmethod
     def teardown_class(cls):
         assert cls.content.destroy() is None
-        assert cls.me.content.count() == 0
+        assert len(cls.me.content) == 0
 
     def test_count(self):
-        assert self.me.content.count() == 1
+        assert len(self.me.content) == 1
 
-    def test_find(self):
-        assert self.me.content.find()
+    def test_fetch(self):
+        assert list(self.me.content.fetch())
 
-    def test_find_one(self):
-        assert self.me.content.find_one()
+    def test_index(self):
+        assert self.me.content[0]
 
     def test_multiple_users(self):
         user = self.client.users.create(
@@ -148,6 +148,6 @@ class TestUserContent:
             password="s3cur3p@ssword",
         )
         # assert filtering limits to the provided user.
-        assert self.me.content.find_one() == self.content
-        assert user.content.find_one() is None
+        assert self.me.content[0] == self.content
+        assert list(user.content) == []
         user.lock()

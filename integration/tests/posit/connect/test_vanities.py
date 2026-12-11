@@ -8,7 +8,7 @@ class TestVanities:
 
     @classmethod
     def teardown_class(cls):
-        assert cls.client.content.count() == 0
+        assert len(cls.client.content) == 0
 
     def test_all(self):
         content = self.client.content.create(name="example")

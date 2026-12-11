@@ -325,10 +325,39 @@ if vanity is not None:
 
 `content.vanity` and `content.repository` ask Connect on every access and keep nothing, so reading one twice costs two requests; keep the result in a variable to reuse it. Only a missing vanity or repository gives `None`. Any other error is raised, where `content.repository` used to return `None` for an error such as a missing permission.
 
-`content.owner` always asks Connect for the user, once per access, and returns the full `User`. It no longer returns the basic details from `content["owner"]` or writes them into the content item. `content["owner"]` is the plain dictionary Connect sends when the content item is requested with `include=owner`, as `client.content.get()` does; it is absent otherwise.
+`content.owner` always asks Connect for the user, once per access, and returns the full `User`. It no longer returns the basic details from `content["owner"]` or writes them into the content item. `content["owner"]` is the plain dictionary Connect sends when the content item is requested with `include=owner`, as `client.content.find()` does; it is absent otherwise.
 
 `content.oauth` is no longer a mapping; it only gives `content.oauth.associations`.
 
 Removed: the `content.vanity` setter and deleter, `content.find_vanity()`, `content.reset_vanity()`, and the classes `ContentItemOwner`, `VanityMixin` and `ContentItemRepositoryMixin`.
 
 `ContentItem` and `ContentItemOAuth` are now types that describe a content item and its OAuth settings. They can be used in type hints but cannot be constructed, and `isinstance(x, ContentItem)` no longer works. `Lockfile` is unchanged.
+
+## Content
+
+The content items on a server, `client.content`, and the content items a user owns, `user.content`.
+
+| Before | After |
+|---|---|
+| `client.content.find()` | `client.content`, or `client.content.fetch()` |
+| `client.content.find(name=..., owner_guid=..., include=...)` | `client.content.fetch(name=..., owner_guid=..., include=...)` |
+| `client.content.find("owner")` | `client.content.fetch(include="owner")` |
+| `client.content.get(guid)` | `client.content.find(guid)` |
+| `client.content.get()` | `client.content.find()` |
+| `client.content.find_one()` | `next(iter(client.content), None)`, or `client.content[0]` when a content item is known to exist |
+| `client.content.find_one(name=...)` | `next(iter(client.content.fetch(name=...)), None)` |
+| `client.content.count()` | `len(client.content)` |
+| `user.content.find()`, `user.content.count()` | `user.content`, `len(user.content)` |
+| `client.content.owner_guid`, `user.content.owner_guid` | removed |
+
+Unchanged: `client.content.create(...)` and `client.content.find_by(...)`. `find_by` still asks Connect for every content item and compares the field values itself, so it matches on any field.
+
+`client.content.find(guid)` behaves as `get(guid)` did: with no identifier it uses the `CONNECT_CONTENT_GUID` environment variable, which Connect sets for running content, and it always asks Connect to include `owner`, `tags` and `vanity_url`. Pass the identifier positionally.
+
+`client.content.find()` used to return every content item. It now finds the content item named by `CONNECT_CONTENT_GUID`, and raises a `RuntimeError` when that variable is not set. Read `client.content` or call `client.content.fetch()` for every content item.
+
+New: `client.content` and `user.content` are sequences: iterate, index or take their `len`. Like every sequence they ask Connect once, so read the property again to see content items created or destroyed since. `fetch()` returns an iterable, not a list; wrap it in `list()` if you need to index it or take its length. `include` is passed by name.
+
+`user.content` is the same sequence narrowed to one owner, so every call above works on it and `fetch` cannot widen it to another owner. `user.content.find(guid)` and `user.content.create(...)` are not narrowed: they find any content item and create content owned by the caller, as before.
+
+`Content` is now a type that describes a sequence of content items. It can be used in type hints but cannot be constructed.

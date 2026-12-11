@@ -78,7 +78,7 @@ class TestAssociations:
         cls.content.destroy()
 
         # Assert that no content exists
-        assert cls.client.content.count() == 0
+        assert len(cls.client.content) == 0
 
     def test_find_by_integration(self):
         associations = self.integration.associations
