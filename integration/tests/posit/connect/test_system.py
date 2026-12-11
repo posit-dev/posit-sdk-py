@@ -37,6 +37,15 @@ class TestSystem(_DeployedContent):
         runtimes = self.client.system.caches.runtime
         assert len(runtimes) > 0
 
+    def test_runtime_caches_fetch(self):
+        runtimes = self.client.system.caches.runtime
+        assert list(self.client.system.caches.runtime.fetch()) == list(runtimes)
+
+    def test_runtime_caches_find_by(self):
+        cache = self.client.system.caches.runtime[0]
+        assert self.client.system.caches.runtime.find_by(**cache) == cache
+        assert self.client.system.caches.runtime.find_by(language="no-such-language") is None
+
     def test_runtime_cache_destroy(self):
         # Find existing runtime caches
         runtimes = self.client.system.caches.runtime

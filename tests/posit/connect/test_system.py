@@ -1,5 +1,6 @@
 import json
 
+import pytest
 import responses
 
 from posit.connect.client import Client
@@ -116,6 +117,17 @@ class TestSystemRuntimeCaches:
             "image_name": "Local",
             "dry_run": True,
         }
+
+    @responses.activate
+    def test_find_and_create_make_no_request(self):
+        client = Client(api_key="12345", url="https://connect.example")
+
+        with pytest.raises(AttributeError, match="fetch"):
+            client.system.caches.runtime.find()  # pyright: ignore[reportAttributeAccessIssue]
+        with pytest.raises(AttributeError):
+            client.system.caches.runtime.create(language="python")  # pyright: ignore[reportAttributeAccessIssue]
+
+        assert len(responses.calls) == 0
 
 
 class TestSystemRuntimeCache:

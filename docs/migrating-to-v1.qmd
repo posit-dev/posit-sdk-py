@@ -194,6 +194,6 @@ Unchanged: `cache.destroy()` and `cache.destroy(dry_run=True)`, and destroying a
 
 New: reading `client.system.caches.runtime` as a sequence (iteration, indexing and `len`), and `client.system.caches.runtime.find_by(**conditions)`, for example `find_by(language="Python", version="3.12.5")`.
 
-A runtime cache has no identifier in Connect and cannot be created through the API, so `client.system.caches.runtime` has no `find` or `create`. `fetch()` returns an iterable, not a list; wrap it in `list()` if you need to index it or take its length.
+Removed: `client.system.caches.runtime.find()`, which returned a list. A runtime cache has no identifier in Connect and cannot be created through the API, so `client.system.caches.runtime` has no `find` or `create`. `fetch()` returns an iterable, not a list; wrap it in `list()` if you need to index it or take its length.
 
 `System`, `SystemCaches`, `SystemRuntimeCache` and `SystemRuntimeCaches` are now types that describe the system namespace, a runtime cache and the runtime caches on a server. They can be used in type hints but cannot be constructed.

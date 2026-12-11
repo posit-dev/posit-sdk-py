@@ -34,7 +34,7 @@ class SystemRuntimeCache(Resource, Protocol):
     def destroy(self, *, dry_run: Literal[False] = False) -> Task: ...
     def destroy(self, *, dry_run: bool = False) -> Task | None:
         """
-        Remove a content runtime package cache.
+        Destroy a content runtime package cache.
 
         This action is only available to administrators.
 
@@ -57,7 +57,7 @@ class SystemRuntimeCache(Resource, Protocol):
 
         first_runtime_cache = client.system.caches.runtime[0]
 
-        # Remove the cache
+        # Destroy the cache
         task = first_runtime_cache.destroy(dry_run=False)
 
         # Wait for the task to finish
@@ -190,10 +190,10 @@ class SystemRuntimeCaches(ResourceSequence[SystemRuntimeCache], Protocol):
 
         first_runtime_cache = client.system.caches.runtime[0]
 
-        # Remove the cache
+        # Destroy the cache
         task = first_runtime_cache.destroy(dry_run=False)
 
-        # Or, remove the cache by specifying the cache's fields
+        # Or, destroy the cache by specifying the cache's fields
         task = client.system.caches.runtime.destroy(
             language="Python",
             version="3.12.5",
@@ -284,11 +284,22 @@ class _SystemRuntimeCaches(_ResourceSequence, SystemRuntimeCaches):
         # Connect cannot narrow runtime caches, so the conditions are matched here only.
         return next((v for v in self.fetch() if v.items() >= conditions.items()), None)
 
+    def find(self, *_args, **_kwargs):  # pyright: ignore[reportIncompatibleMethodOverride]
+        # Without this, the 0.x `find()` would fall through to the shared `find` and
+        # return the whole listing wrapped as one runtime cache.
+        raise AttributeError(
+            "'SystemRuntimeCaches' object has no attribute 'find'. "
+            "Read the sequence directly or use 'fetch' instead."
+        )
+
+    def create(self, *_args, **_kwargs):  # pyright: ignore[reportIncompatibleMethodOverride]
+        # Connect has no endpoint that creates a runtime cache.
+        raise AttributeError("'SystemRuntimeCaches' object has no attribute 'create'.")
+
     def destroy(self, /, **kwargs) -> Task | None:  # pyright: ignore[reportIncompatibleMethodOverride]
         dry_run: bool | None = kwargs.pop("dry_run", None)
         runtime_cache = self._to_resource(kwargs)
 
-        # Send `dry_run` only when the caller gave it.
         dry_run_args = {} if dry_run is None else {"dry_run": dry_run}
         return runtime_cache.destroy(**dry_run_args)
 
