@@ -7,7 +7,6 @@ import responses
 from posit.connect.client import Client
 from posit.connect.context import Context
 from posit.connect.groups import Group
-from posit.connect.users import User
 
 from .api import load_mock_dict
 
@@ -53,15 +52,23 @@ class TestGroupMembers:
 
     @responses.activate
     def test_members_find(self):
+        members = load_mock_dict(f"v1/groups/{self.group['guid']}/members.json")
         responses.get(
             f"https://connect.example/__api__/v1/groups/{self.group['guid']}/members",
-            json=load_mock_dict(f"v1/groups/{self.group['guid']}/members.json"),
+            json=members,
+        )
+        mock_lock = responses.post(
+            f"https://connect.example/__api__/v1/users/{members['results'][0]['guid']}/lock",
         )
 
         group_users = self.group.members.find()
         assert len(group_users) == 2
-        for user in group_users:
-            assert isinstance(user, User)
+        assert [user["guid"] for user in group_users] == [
+            member["guid"] for member in members["results"]
+        ]
+
+        group_users[0].unlock()
+        assert mock_lock.call_count == 1
 
     @responses.activate
     def test_members_add(self):
@@ -71,7 +78,11 @@ class TestGroupMembers:
             json=[],  # No need to return anything
         )
 
-        user = User(self.client._ctx, guid=user_guid)
+        responses.get(
+            f"https://connect.example/__api__/v1/users/{user_guid}",
+            json={"guid": user_guid, "username": "bob"},
+        )
+        user = self.client.users.find(user_guid)
         self.group.members.add(user)
         self.group.members.add(user_guid=user["guid"])
 
@@ -98,7 +109,11 @@ class TestGroupMembers:
             json=[],  # No need to return anything
         )
 
-        user = User(self.client._ctx, guid=user_guid)
+        responses.get(
+            f"https://connect.example/__api__/v1/users/{user_guid}",
+            json={"guid": user_guid, "username": "bob"},
+        )
+        user = self.client.users.find(user_guid)
 
         self.group.members.delete(user)
         self.group.members.delete(user_guid=user["guid"])

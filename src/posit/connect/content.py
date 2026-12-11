@@ -34,7 +34,7 @@ from .resources import Active, BaseResource, Resources, _ResourceSequence
 from .schedules import Schedules, _Schedules
 from .tags import _ContentItemTags
 from .vanities import VanityMixin
-from .variants import Variant, Variants
+from .variants import Variant, Variants, _Variants
 
 if TYPE_CHECKING:
     from .context import Context
@@ -663,20 +663,16 @@ class ContentItem(Active, ContentItemRepositoryMixin, VanityMixin, BaseResource)
             # It is possible to get a content item that does not contain owner.
             # "owner" is an optional additional request param.
             # If it's not included, we can retrieve the information by `owner_guid`
-            from .users import Users
-
-            self["owner"] = Users(
-                self._ctx,
-            ).get(self["owner_guid"])
+            self["owner"] = self._ctx.client.users.find(self["owner_guid"])
         return self["owner"]
 
     @property
     def _variants(self) -> Variants:
-        return Variants(self._ctx, self["guid"])
+        return _Variants(self._ctx, f"applications/{self['guid']}/variants")
 
     @property
     def _default_variant(self) -> Variant:
-        variants = [variant for variant in self._variants.find() if variant["is_default"]]
+        variants = [variant for variant in self._variants if variant["is_default"]]
         if len(variants) != 1:
             raise RuntimeError(
                 f"Found {len(variants)} default variants. Expected 1. This is indicative of a corrupted state.",
@@ -748,7 +744,7 @@ class ContentItem(Active, ContentItemRepositoryMixin, VanityMixin, BaseResource)
         )
         return _Schedules(
             self._ctx,
-            f"variants/{variant['id']}/schedules",
+            posixpath.join(variant._path, "schedules"),
             app_id=variant["app_id"],
             variant_id=variant["id"],
         )

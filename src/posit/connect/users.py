@@ -2,32 +2,94 @@
 
 from __future__ import annotations
 
+import posixpath
+
 from typing_extensions import (
     TYPE_CHECKING,
+    Any,
+    Iterable,
+    Iterator,
     List,
     Literal,
     NotRequired,
+    Protocol,
     Required,
+    Sequence,
     TypedDict,
     Unpack,
+    runtime_checkable,
 )
 
 from . import me
 from .content import Content
-from .paginator import Paginator
-from .resources import BaseResource, Resources
+from .resources import Resource, ResourceSequence, _PaginatedResourceSequence, _Updatable
 
 if TYPE_CHECKING:
     from .context import Context
     from .groups import Group
 
+# The conditions Connect itself filters users by. Any other condition names a field.
+_FILTERS = frozenset({"prefix", "user_role", "account_status"})
 
-class User(BaseResource):
+
+class _CreateUser(TypedDict):
+    username: Required[str]
+    password: NotRequired[str]
+    user_must_set_password: NotRequired[bool]
+    email: NotRequired[str]
+    first_name: NotRequired[str]
+    last_name: NotRequired[str]
+    user_role: NotRequired[Literal["administrator", "publisher", "viewer"]]
+    unique_id: NotRequired[str]
+
+
+class _UpdateUser(TypedDict):
+    email: NotRequired[str]
+    username: NotRequired[str]
+    first_name: NotRequired[str]
+    last_name: NotRequired[str]
+    user_role: NotRequired[Literal["administrator", "publisher", "viewer"]]
+
+
+class _FetchUsers(TypedDict):
+    prefix: NotRequired[str]
+    user_role: NotRequired[Literal["administrator", "publisher", "viewer"] | str]
+    account_status: NotRequired[Literal["locked", "licensed", "inactive"] | str]
+
+
+class User(Resource, Protocol):
+    """A user of the Connect server."""
+
     @property
     def content(self) -> Content:
-        return Content(self._ctx, owner_guid=self["guid"])
+        """The content owned by the user.
 
-    def lock(self, *, force: bool = False):
+        Returns
+        -------
+        Content
+        """
+        ...
+
+    @property
+    def groups(self) -> UserGroups:
+        """The groups to which the user belongs.
+
+        Returns
+        -------
+        UserGroups
+            The groups of which the user is a member.
+
+        Examples
+        --------
+        ```python
+        user = client.users.find("USER_GUID_HERE")
+        for group in user.groups:
+            print(group["name"])
+        ```
+        """
+        ...
+
+    def lock(self, *, force: bool = False) -> None:
         """
         Lock the user account.
 
@@ -56,16 +118,9 @@ class User(BaseResource):
         --------
         * https://docs.posit.co/connect/api/#post-/v1/users/-guid-/lock
         """
-        _me = me.get(self._ctx)
-        if _me["guid"] == self["guid"] and not force:
-            raise RuntimeError(
-                "You cannot lock your own account. Set force=True to override this behavior.",
-            )
-        body = {"locked": True}
-        self._ctx.client.post(f"v1/users/{self['guid']}/lock", json=body)
-        super().update(locked=True)
+        ...
 
-    def unlock(self):
+    def unlock(self) -> None:
         """
         Unlock the user account.
 
@@ -85,23 +140,9 @@ class User(BaseResource):
         --------
         * https://docs.posit.co/connect/api/#post-/v1/users/-guid-/lock
         """
-        body = {"locked": False}
-        self._ctx.client.post(f"v1/users/{self['guid']}/lock", json=body)
-        super().update(locked=False)
+        ...
 
-    class UpdateUser(TypedDict):
-        """Update user request."""
-
-        email: NotRequired[str]
-        username: NotRequired[str]
-        first_name: NotRequired[str]
-        last_name: NotRequired[str]
-        user_role: NotRequired[Literal["administrator", "publisher", "viewer"]]
-
-    def update(
-        self,
-        **kwargs: Unpack[UpdateUser],
-    ) -> None:
+    def update(self, **attributes: Unpack[_UpdateUser]) -> None:
         """
         Update the user's attributes.
 
@@ -136,36 +177,37 @@ class User(BaseResource):
         --------
         * https://docs.posit.co/connect/api/#put-/v1/users/-guid-
         """
-        response = self._ctx.client.put(f"v1/users/{self['guid']}", json=kwargs)
-        super().update(**response.json())
+        ...
 
-    @property
-    def groups(self) -> UserGroups:
-        """
-        Retrieve the groups to which the user belongs.
+
+# `Group` is still in the classic style, so it is not yet a `Resource`.
+@runtime_checkable
+class UserGroups(ResourceSequence["Group"], Protocol):  # pyright: ignore[reportInvalidTypeArguments]
+    """The groups to which a user belongs."""
+
+    def fetch(self) -> Iterable[Group]:
+        """Fetch the groups to which the user belongs.
 
         Returns
         -------
-        UserGroups
-            Helper class that returns the groups of which the user is a member.
+        Iterable[Group]
 
         Examples
         --------
-        Retrieve the groups to which the user belongs:
-
         ```python
-        user = client.users.get("USER_GUID_HERE")
-        groups = user.groups.find()
+        from posit.connect import Client
+
+        client = Client("https://posit.example.com", "API_KEY")
+
+        user = client.users.find("USER_GUID_HERE")
+        groups = list(user.groups.fetch())
         ```
+
+        See Also
+        --------
+        * https://docs.posit.co/connect/api/#get-/v1/groups/-group_guid-/members
         """
-        return UserGroups(self._ctx, self["guid"])
-
-
-class UserGroups(Resources):
-    def __init__(self, ctx: Context, user_guid: str) -> None:
-        super().__init__(ctx)
-        self._ctx: Context = ctx
-        self._user_guid: str = user_guid
+        ...
 
     def add(self, group: str | Group) -> None:
         """
@@ -184,18 +226,10 @@ class UserGroups(Resources):
         client = Client("https://posit.example.com", "API_KEY")
 
         group = client.groups.get("GROUP_GUID_HERE")
-        user = client.users.get("USER_GUID_HERE")
+        user = client.users.find("USER_GUID_HERE")
 
         # Add the user to the group
         user.groups.add(group)
-
-        # Add the user to multiple groups
-        groups = [
-            client.groups.get("GROUP_GUID_1"),
-            client.groups.get("GROUP_GUID_2"),
-        ]
-        for group in groups:
-            user.groups.add(group)
 
         # Add the user to a group by GUID
         user.groups.add("GROUP_GUID_HERE")
@@ -205,28 +239,18 @@ class UserGroups(Resources):
         --------
         * https://docs.posit.co/connect/api/#post-/v1/groups/-group_guid-/members
         """
-        from .groups import Group
+        ...
 
-        if isinstance(group, Group):
-            group.members.add(user_guid=self._user_guid)
-            return
-
-        if not isinstance(group, str):
-            raise TypeError(f"`group=` must be a `str | Group`. Received {group}")
-        if not group:
-            raise ValueError("`group=` must not be empty.")
-
-        group_obj = self._ctx.client.groups.get(group)
-        group_obj.members.add(user_guid=self._user_guid)
-
-    def delete(self, group: str | Group) -> None:
+    def remove(self, group: str | Group) -> None:
         """
         Remove the user from the specified group.
+
+        The group itself is not destroyed.
 
         Parameters
         ----------
         group : str | Group
-            The group to which the user will be added.
+            The group guid or `Group` object from which the user will be removed.
 
         Examples
         --------
@@ -236,94 +260,27 @@ class UserGroups(Resources):
         client = Client("https://posit.example.com", "API_KEY")
 
         group = client.groups.get("GROUP_GUID_HERE")
-        user = client.users.get("USER_GUID_HERE")
+        user = client.users.find("USER_GUID_HERE")
 
         # Remove the user from the group
-        user.groups.delete(group)
-
-        # Remove the user from multiple groups
-        groups = [
-            client.groups.get("GROUP_GUID_1"),
-            client.groups.get("GROUP_GUID_2"),
-        ]
-        for group in groups:
-            user.groups.delete(group)
+        user.groups.remove(group)
 
         # Remove the user from a group by GUID
-        user.groups.delete("GROUP_GUID_HERE")
+        user.groups.remove("GROUP_GUID_HERE")
         ```
 
         See Also
         --------
         * https://docs.posit.co/connect/api/#delete-/v1/groups/-group_guid-/members/-user_guid-
         """
-        from .groups import Group
-
-        if isinstance(group, Group):
-            group.members.delete(user_guid=self._user_guid)
-            return
-
-        if not isinstance(group, str):
-            raise TypeError(f"`group=` must be a `str | Group`. Received {group}")
-        if not group:
-            raise ValueError("`group=` must not be empty.")
-
-        group_obj = self._ctx.client.groups.get(group)
-        group_obj.members.delete(user_guid=self._user_guid)
-
-    def find(self) -> List[Group]:
-        """
-        Retrieve the groups to which the user belongs.
-
-        Returns
-        -------
-        List[Group]
-            A list of groups to which the user belongs.
-
-        Examples
-        --------
-        ```python
-        from posit.connect import Client
-
-        client = Client("https://posit.example.com", "API_KEY")
-
-        user = client.users.get("USER_GUID_HERE")
-        groups = user.groups.find()
-        ```
-
-        See Also
-        --------
-        * https://docs.posit.co/connect/api/#get-/v1/groups/-group_guid-/members
-        """
-        self_groups: list[Group] = []
-        for group in self._ctx.client.groups.find():
-            group_users = group.members.find()
-            for group_user in group_users:
-                if group_user["guid"] == self._user_guid:
-                    self_groups.append(group)
-
-        return self_groups
+        ...
 
 
-class Users(Resources):
-    """Users resource."""
+@runtime_checkable
+class Users(ResourceSequence[User], Protocol):
+    """The users on the Connect server."""
 
-    class CreateUser(TypedDict):
-        """Create user request."""
-
-        username: Required[str]
-        # Authentication Information
-        password: NotRequired[str]
-        user_must_set_password: NotRequired[bool]
-        # Profile Information
-        email: NotRequired[str]
-        first_name: NotRequired[str]
-        last_name: NotRequired[str]
-        # Role and Permissions
-        user_role: NotRequired[Literal["administrator", "publisher", "viewer"]]
-        unique_id: NotRequired[str]
-
-    def create(self, **attributes: Unpack[CreateUser]) -> User:
+    def create(self, **attributes: Unpack[_CreateUser]) -> User:
         """
         Create a new user with the specified attributes.
 
@@ -357,7 +314,7 @@ class Users(Resources):
         --------
         Create a user with a predefined password:
 
-        >>> user = client.create(
+        >>> user = client.users.create(
         ...     username="jdoe",
         ...     email="jdoe@example.com",
         ...     first_name="John",
@@ -368,7 +325,7 @@ class Users(Resources):
 
         Create a user who must set their own password:
 
-        >>> user = client.create(
+        >>> user = client.users.create(
         ...     username="jdoe",
         ...     email="jdoe@example.com",
         ...     first_name="John",
@@ -381,20 +338,13 @@ class Users(Resources):
         --------
         * https://docs.posit.co/connect/api/#post-/v1/users
         """
-        # todo - use the 'context' module to inspect the 'authentication' object and route to POST (local) or PUT (remote).
-        response = self._ctx.client.post("v1/users", json=attributes)
-        return User(self._ctx, **response.json())
+        ...
 
-    class FindUser(TypedDict):
-        """Find user request."""
-
-        prefix: NotRequired[str]
-        user_role: NotRequired[Literal["administrator", "publisher", "viewer"] | str]
-        account_status: NotRequired[Literal["locked", "licensed", "inactive"] | str]
-
-    def find(self, **conditions: Unpack[FindUser]) -> List[User]:
+    def fetch(self, **conditions: Unpack[_FetchUsers]) -> Iterable[User]:
         """
-        Find users matching the specified conditions.
+        Fetch the users matching the specified conditions.
+
+        Users are read from Connect a page at a time, as the result is iterated.
 
         Parameters
         ----------
@@ -407,90 +357,32 @@ class Users(Resources):
 
         Returns
         -------
-        List[User]
-            A list of users matching the specified conditions.
+        Iterable[User]
+            The users matching the specified conditions.
 
         Examples
         --------
-        Find all users with a username, first name, or last name starting with 'jo':
+        Fetch all users with a username, first name, or last name starting with 'jo':
 
-        >>> users = client.find(prefix="jo")
+        >>> users = client.users.fetch(prefix="jo")
 
-        Find all users who are either viewers or publishers:
+        Fetch all users who are either viewers or publishers:
 
-        >>> users = client.find(user_role="viewer|publisher")
+        >>> users = client.users.fetch(user_role="viewer|publisher")
 
-        Find all users who are locked or licensed:
+        Fetch all users who are locked or licensed:
 
-        >>> users = client.find(account_status="locked|licensed")
+        >>> users = client.users.fetch(account_status="locked|licensed")
 
         See Also
         --------
         * https://docs.posit.co/connect/api/#get-/v1/users
         """
-        path = "v1/users"
-        paginator = Paginator(self._ctx, path, params={**conditions})
-        results = paginator.fetch_results()
-        return [
-            User(
-                self._ctx,
-                **user,
-            )
-            for user in results
-        ]
+        ...
 
-    def find_one(self, **conditions: Unpack[FindUser]) -> User | None:
+    def find(self, uid: str, /) -> User:
         """
-        Find a user matching the specified conditions.
-
-        Parameters
-        ----------
-        prefix : str, optional
-            Filter users by prefix (username, first name, or last name). The filter is case-insensitive. Default is `None`.
-        user_role : Literal["administrator", "publisher", "viewer"], optional
-            Filter by user role. Options are `'administrator'`, `'publisher'`, `'viewer'`. Use `'|'` to represent logical OR (e.g., `'viewer|publisher'`). Default is `None`.
-        account_status : Literal["locked", "licensed", "inactive"], optional
-            Filter by account status. Options are `'locked'`, `'licensed'`, `'inactive'`. Use `'|'` to represent logical OR. For example, `'locked|licensed'` includes users who are either locked or licensed. Default is `None`.
-
-        Returns
-        -------
-        User or None
-            The first user matching the specified conditions, or `None` if no user is found.
-
-        Examples
-        --------
-        Find a user with a username, first name, or last name starting with 'jo':
-
-        >>> user = client.find_one(prefix="jo")
-
-        Find a user who is either a viewer or publisher:
-
-        >>> user = client.find_one(user_role="viewer|publisher")
-
-        Find a user who is locked or licensed:
-
-        >>> user = client.find_one(account_status="locked|licensed")
-
-        See Also
-        --------
-        * https://docs.posit.co/connect/api/#get-/v1/users
-        """
-        path = "v1/users"
-        paginator = Paginator(self._ctx, path, params={**conditions})
-        pages = paginator.fetch_pages()
-        results = (result for page in pages for result in page.results)
-        users = (
-            User(
-                self._ctx,
-                **result,
-            )
-            for result in results
-        )
-        return next(users, None)
-
-    def get(self, uid: str) -> User:
-        """
-        Retrieve a user by their unique identifier (guid).
+        Find a user by their unique identifier (guid).
 
         Parameters
         ----------
@@ -503,30 +395,144 @@ class Users(Resources):
 
         Examples
         --------
-        >>> user = client.get("123e4567-e89b-12d3-a456-426614174000")
+        >>> user = client.users.find("123e4567-e89b-12d3-a456-426614174000")
 
         See Also
         --------
-        * https://docs.posit.co/connect/api/#get-/v1/users
+        * https://docs.posit.co/connect/api/#get-/v1/users/-guid-
         """
-        response = self._ctx.client.get(f"v1/users/{uid}")
-        return User(
-            self._ctx,
-            **response.json(),
-        )
+        ...
 
-    def count(self) -> int:
+    def find_by(self, **conditions: Any) -> User | None:
         """
-        Return the total number of users.
+        Find the first user matching the specified conditions.
+
+        There is no implied ordering, so if order matters, you should specify it yourself.
+
+        Parameters
+        ----------
+        prefix : str, not required
+            Filter users by prefix (username, first name, or last name). The filter is case-insensitive.
+        user_role : Literal["administrator", "publisher", "viewer"], not required
+            Filter by user role. Options are `'administrator'`, `'publisher'`, `'viewer'`. Use `'|'` to represent logical OR (e.g., `'viewer|publisher'`).
+        account_status : Literal["locked", "licensed", "inactive"], not required
+            Filter by account status. Options are `'locked'`, `'licensed'`, `'inactive'`. Use `'|'` to represent logical OR. For example, `'locked|licensed'` includes users who are either locked or licensed.
+        **conditions : Any
+            Field values the user must have, such as `username` or `email`. Connect does not
+            filter by these, so users are read a page at a time until one matches.
 
         Returns
         -------
-        int
+        User | None
+            The first user matching the specified conditions, or `None` if no user is found.
+
+        Examples
+        --------
+        Find a user with a username, first name, or last name starting with 'jo':
+
+        >>> user = client.users.find_by(prefix="jo")
+
+        Find the user with an exact username:
+
+        >>> user = client.users.find_by(prefix="jdoe", username="jdoe")
 
         See Also
         --------
         * https://docs.posit.co/connect/api/#get-/v1/users
         """
-        response = self._ctx.client.get("v1/users", params={"page_size": 1})
-        result: dict = response.json()
-        return result["total"]
+        ...
+
+
+class _User(_Updatable, User):
+    @property
+    def content(self) -> Content:
+        return Content(self._ctx, owner_guid=self["guid"])
+
+    @property
+    def groups(self) -> UserGroups:
+        return _UserGroups(self._ctx, user_guid=self["guid"])
+
+    def lock(self, *, force: bool = False) -> None:
+        if me.get(self._ctx)["guid"] == self["guid"] and not force:
+            raise RuntimeError(
+                "You cannot lock your own account. Set force=True to override this behavior.",
+            )
+        self._set_locked(True)
+
+    def unlock(self) -> None:
+        self._set_locked(False)
+
+    def _set_locked(self, locked: bool) -> None:
+        path = posixpath.join(self._path, "lock")
+        self._ctx.client.post(path, json={"locked": locked})
+        self["locked"] = locked
+
+
+class _Users(_PaginatedResourceSequence, Users):
+    _resource_class = _User
+
+    def find_by(self, **conditions: Any) -> User | None:
+        filters = {key: value for key, value in conditions.items() if key in _FILTERS}
+        fields = {key: value for key, value in conditions.items() if key not in _FILTERS}
+        return next(
+            (user for user in self.fetch(**filters) if user.items() >= fields.items()),
+            None,
+        )
+
+
+class _UserGroups(Sequence["Group"], UserGroups):
+    """The groups a user belongs to, which Connect can only answer one group at a time.
+
+    The shared sequence base always carries `create`, `find` and `find_by`, which here would
+    create or find a group, not a membership.
+    """
+
+    def __init__(self, ctx: Context, *, user_guid: str) -> None:
+        self._ctx = ctx
+        self._user_guid = user_guid
+        self._fetched: List[Group] | None = None
+
+    def _resources(self) -> List[Group]:
+        if self._fetched is None:
+            self._fetched = list(self.fetch())
+        return self._fetched
+
+    def __getitem__(self, index):
+        return self._resources()[index]
+
+    def __len__(self) -> int:
+        return len(self._resources())
+
+    def __iter__(self) -> Iterator[Group]:
+        return iter(self._resources())
+
+    def __str__(self) -> str:
+        return str(self._resources())
+
+    def __repr__(self) -> str:
+        return repr(self._resources())
+
+    def fetch(self) -> Iterable[Group]:
+        return [
+            group
+            for group in self._ctx.client.groups.find()
+            for member in group.members.find()
+            if member["guid"] == self._user_guid
+        ]
+
+    def add(self, group: str | Group) -> None:
+        self._to_group(group).members.add(user_guid=self._user_guid)
+
+    def remove(self, group: str | Group) -> None:
+        self._to_group(group).members.delete(user_guid=self._user_guid)
+
+    def _to_group(self, group: str | Group) -> Group:
+        from .groups import Group
+
+        if isinstance(group, Group):
+            return group
+        if not isinstance(group, str):
+            raise TypeError(f"`group=` must be a `str | Group`. Received {group}")
+        if not group:
+            raise ValueError("`group=` must not be empty.")
+        return self._ctx.client.groups.get(group)

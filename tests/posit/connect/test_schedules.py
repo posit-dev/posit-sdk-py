@@ -13,7 +13,6 @@ from posit.connect.schedules import (
     _format_start_time,
     _normalize_days,
 )
-from posit.connect.variants import Variant
 
 from .api import load_mock
 
@@ -135,7 +134,17 @@ def client():
 
 @pytest.fixture
 def schedules(client: Client) -> Schedules:
-    variant = Variant(client._ctx, id=6627, app_id=50941, key="txvRW8SG", is_default=True)
+    guid = "f2f37341-e21d-3d80-c698-a935ad614066"
+    with responses.RequestsMock() as mock:
+        mock.get(
+            f"https://connect.example.com/__api__/v1/content/{guid}",
+            json=load_mock(f"v1/content/{guid}.json"),
+        )
+        mock.get(
+            f"https://connect.example.com/__api__/applications/{guid}/variants",
+            json=load_mock(f"applications/{guid}/variants.json"),
+        )
+        variant = client.content.get(guid)._default_variant
     with pytest.warns(FutureWarning, match="experimental"):
         return variant.schedules
 
