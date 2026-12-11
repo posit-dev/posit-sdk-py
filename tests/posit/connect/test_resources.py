@@ -2,14 +2,18 @@ import warnings
 from unittest import mock
 from unittest.mock import Mock
 
+import responses
 from typing_extensions import Optional
 
+from posit.connect.client import Client
 from posit.connect.resources import (
     BaseResource,
     _contains_dict_key_values,
     _matches_exact,
     _matches_pattern,
 )
+
+from .api import load_mock
 
 config = Mock()
 session = Mock()
@@ -138,3 +142,51 @@ class TestMatchesExact:
     def test_missing_field_returns_false(self):
         r = FakeResource(mock.Mock())
         assert _matches_exact(r, "nonexistent", "value") is False
+
+
+class TestResourceSequenceFetchesOnce:
+    @responses.activate
+    def test_reading_the_same_sequence_twice_makes_one_request(self):
+        mock_get = responses.get(
+            "https://connect.example/__api__/v1/environments",
+            json=load_mock("v1/environments.json"),
+        )
+        c = Client("https://connect.example", "12345")
+        c._ctx.version = None
+
+        environments = c.environments
+        count = len(environments)
+        assert count > 0
+        assert len(list(environments)) == count
+        assert environments[0]["id"] == "314"
+        assert str(environments) == str(list(environments))
+
+        assert mock_get.call_count == 1
+
+    @responses.activate
+    def test_obtaining_the_sequence_again_makes_another_request(self):
+        mock_get = responses.get(
+            "https://connect.example/__api__/v1/environments",
+            json=load_mock("v1/environments.json"),
+        )
+        c = Client("https://connect.example", "12345")
+        c._ctx.version = None
+
+        assert len(c.environments) == len(c.environments)
+
+        assert mock_get.call_count == 2
+
+    @responses.activate
+    def test_fetch_with_conditions_always_asks_connect(self):
+        mock_get = responses.get(
+            "https://connect.example/__api__/v1/environments",
+            json=load_mock("v1/environments.json"),
+        )
+        c = Client("https://connect.example", "12345")
+        c._ctx.version = None
+
+        environments = c.environments
+        len(environments)
+        environments.find_by(id="314")
+
+        assert mock_get.call_count == 2

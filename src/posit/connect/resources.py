@@ -113,50 +113,51 @@ class ResourceSequence(Protocol[T]):
 
 
 class _ResourceSequence(Sequence[T], ResourceSequence[T]):
+    _resource_class: type[_Resource] = _Resource
+
     def __init__(self, ctx: Context, path: str, *, uid: str = "guid"):
         self._ctx = ctx
         self._path = path
         self._uid = uid
+        self._fetched: List[Any] | None = None
+
+    def _resources(self) -> List[Any]:
+        # Fetch once per sequence; accessors hand out a new sequence on every access.
+        if self._fetched is None:
+            self._fetched = list(self.fetch())
+        return self._fetched
+
+    def _to_resource(self, result: dict) -> Any:
+        path = posixpath.join(self._path, str(result[self._uid]))
+        return self._resource_class(self._ctx, path, **result)
 
     def __getitem__(self, index):
-        return list(self.fetch())[index]
+        return self._resources()[index]
 
     def __len__(self) -> int:
-        return len(list(self.fetch()))
+        return len(self._resources())
 
     def __iter__(self) -> Iterator[T]:
-        return iter(self.fetch())
+        return iter(self._resources())
 
     def __str__(self) -> str:
-        return str(self.fetch())
+        return str(self._resources())
 
     def __repr__(self) -> str:
-        return repr(self.fetch())
+        return repr(self._resources())
 
     def create(self, **attributes: Any) -> Any:
         response = self._ctx.client.post(self._path, json=attributes)
-        result = response.json()
-        uid = result[self._uid]
-        path = posixpath.join(self._path, str(uid))
-        return _Resource(self._ctx, path, **result)
+        return self._to_resource(response.json())
 
     def fetch(self, **conditions) -> Iterable[Any]:
         response = self._ctx.client.get(self._path, params=conditions)
-        results = response.json()
-        resources = []
-        for result in results:
-            uid = result[self._uid]
-            path = posixpath.join(self._path, str(uid))
-            resource = _Resource(self._ctx, path, **result)
-            resources.append(resource)
-
-        return resources
+        return [self._to_resource(result) for result in response.json()]
 
     def find(self, *args: str) -> Any:
         path = posixpath.join(self._path, *args)
         response = self._ctx.client.get(path)
-        result = response.json()
-        return _Resource(self._ctx, path, **result)
+        return self._resource_class(self._ctx, path, **response.json())
 
     def find_by(self, **conditions) -> Any | None:
         """
@@ -185,14 +186,7 @@ class _PaginatedResourceSequence(_ResourceSequence):
     def fetch(self, **conditions):
         paginator = Paginator(self._ctx, self._path, dict(**conditions), page_size=self._page_size)
         for page in paginator.fetch_pages():
-            resources = []
-            results = page.results
-            for result in results:
-                uid = result[self._uid]
-                path = posixpath.join(self._path, str(uid))
-                resource = _Resource(self._ctx, path, **result)
-                resources.append(resource)
-            yield from resources
+            yield from [self._to_resource(result) for result in page.results]
 
 
 def _matches_exact(item: BaseResource, key: str, value: str):
