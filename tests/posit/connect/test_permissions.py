@@ -37,7 +37,7 @@ def mock_permission_get(uid: str = USER_PERMISSION_ID):
     )
 
 
-def classic_user(client: Client):
+def found_user(client: Client):
     responses.get(
         f"https://connect.example/__api__/v1/users/{USER_GUID}",
         json=load_mock(f"v1/users/{USER_GUID}.json"),
@@ -45,7 +45,7 @@ def classic_user(client: Client):
     return client.users.find(USER_GUID)
 
 
-def classic_group(client: Client):
+def found_group(client: Client):
     responses.get(
         f"https://connect.example/__api__/v1/groups/{GROUP_GUID}",
         json=load_mock(f"v1/groups/{GROUP_GUID}.json"),
@@ -199,7 +199,7 @@ class TestPermissionsCreate:
     def test_assertions(self):
         c = Client("https://connect.example", "12345")
         permissions = content_permissions(c)
-        user = classic_user(c)
+        user = found_user(c)
 
         with pytest.raises(TypeError, match="str"):
             permissions.create(  # pyright: ignore[reportCallIssue]
@@ -247,8 +247,8 @@ class TestPermissionsCreate:
         c = Client("https://connect.example", "12345")
         permissions = content_permissions(c)
 
-        user_perm = permissions.create(classic_user(c), role="owner")
-        group_perm = permissions.create(classic_group(c), role="viewer")
+        user_perm = permissions.create(found_user(c), role="owner")
+        group_perm = permissions.create(found_group(c), role="viewer")
 
         assert res_user.call_count == 1
         assert res_group.call_count == 1
@@ -369,8 +369,8 @@ class TestPermissionsDestroy:
 
         c = Client("https://connect.example", "12345")
         permissions = content_permissions(c)
-        user = classic_user(c)
-        group = classic_group(c)
+        user = found_user(c)
+        group = found_group(c)
         permission = permissions.find(USER_PERMISSION_ID)
         assert mock_get.call_count == 1
 
@@ -395,7 +395,7 @@ class TestPermissionsDestroy:
         permissions = content_permissions(c)
 
         with pytest.raises(ValueError, match=USER_GUID):
-            permissions.destroy(classic_user(c))
+            permissions.destroy(found_user(c))
 
     @responses.activate
     def test_invalid_type(self):

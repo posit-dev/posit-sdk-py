@@ -2,9 +2,6 @@ from __future__ import annotations
 
 import operator
 import posixpath
-import re
-import warnings
-from abc import ABC
 
 from typing_extensions import (
     TYPE_CHECKING,
@@ -23,57 +20,11 @@ from typing_extensions import (
     overload,
 )
 
-from .context import Context
 from .cursors import CursorPaginator
 from .paginator import Paginator
 
 if TYPE_CHECKING:
     from .context import Context
-
-
-class BaseResource(dict):
-    def __init__(self, ctx: Context, /, **kwargs):
-        super().__init__(**kwargs)
-        self._ctx = ctx
-
-    def __getattr__(self, name):
-        if name in self:
-            warnings.warn(
-                f"Accessing the field '{name}' via attribute is deprecated and will be removed in v1.0.0. "
-                f"Please use __getitem__ (e.g., {self.__class__.__name__.lower()}['{name}']) for field access instead.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-            return self[name]
-        raise AttributeError(f"'{self.__class__.__name__}' object has no attribute '{name}'")
-
-    def update(self, *args, **kwargs):
-        super().update(*args, **kwargs)
-
-
-class Resources:
-    def __init__(self, ctx: Context) -> None:
-        self._ctx = ctx
-
-
-class Active(ABC, BaseResource):
-    def __init__(self, ctx: Context, path: str, /, **attributes):
-        """A dict abstraction for any HTTP endpoint that returns a singular resource.
-
-        Extends the `Resource` class and provides additional functionality for via the session context and an optional parent resource.
-
-        Parameters
-        ----------
-        ctx : Context
-            The context object containing the session and URL for API interactions.
-        path : str
-            The HTTP path component for the resource endpoint
-        **attributes : dict
-            Resource attributes passed
-        """
-        super().__init__(ctx, **attributes)
-        self._ctx = ctx
-        self._path = path
 
 
 class Resource(Protocol):
@@ -144,6 +95,8 @@ def _resources_in_pages(sequence: _ResourceSequence, paginator: Paginator | Curs
 
 
 class ResourceSequence(Protocol[T]):
+    """The ordered resources of one kind in one place, iterated, indexed and measured directly."""
+
     @overload
     def __getitem__(self, index: SupportsIndex, /) -> T: ...
 
@@ -271,24 +224,3 @@ class _CursorPaginatedResourceSequence(_ResourceSequence):
         return _resources_in_pages(
             self, CursorPaginator(self._ctx, self._path, dict(**conditions))
         )
-
-
-def _matches_exact(item: BaseResource, key: str, value: str):
-    item_value = item.get(key)
-    if item_value is None or not isinstance(item_value, str):
-        return False
-    return item_value == value
-
-
-def _matches_pattern(item: BaseResource, key: str, pattern: str):
-    item_value = item.get(key)
-    if item_value is None or not isinstance(item_value, str):
-        return False
-    return re.search(pattern, item_value) is not None
-
-
-def _contains_dict_key_values(item: BaseResource, key: str, value: dict):
-    item_value = item.get(key)
-    if item_value is None or not isinstance(item_value, dict):
-        return False
-    return all(item_value.get(k) == v for k, v in value.items())
