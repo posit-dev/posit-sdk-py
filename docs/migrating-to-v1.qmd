@@ -263,6 +263,8 @@ Unchanged: `client.groups.create(name=..., unique_id=...)`, `group.members.add(u
 
 New: `client.groups.find_by(**conditions)` also accepts field values, such as `client.groups.find_by(name="Friends")`. `prefix` is sent to Connect as a filter; any other condition is compared with the group's fields as groups are read.
 
+Removed: `client.groups.get`, `find_one` and `count`, `group.delete`, and `group.members.find`, `count` and `delete`, each replaced as in the table. `client.groups.find()` no longer returns a list; `find` takes a guid.
+
 `client.groups` reads groups a page at a time. `client.groups[0]`, a loop that stops early and `find_by` ask only for the pages they reach, while `len(client.groups)` reads every page; it no longer asks Connect for the total alone. `fetch()` returns an iterable, not a list; wrap it in `list()` if you need to index it or take its length.
 
 `group.members` is a sequence of users: iterate, index or take its `len`. It asks Connect once, reading every page, so read the property again after `add` or `remove`; `len(group.members)` no longer asks Connect for the total alone. `group.members.remove(user)` replaces `delete` because it takes the user out of the group and leaves the user on the server. Take care with the old names: every sequence has a `count(value)` method that counts occurrences of a value, so a leftover `group.members.count()` or `client.groups.count()` fails with a `TypeError`, not an `AttributeError`.
