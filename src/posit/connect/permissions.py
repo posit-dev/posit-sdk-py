@@ -93,7 +93,7 @@ class Permissions(ResourceSequence[Permission], Protocol):
         role = "viewer"  # Or "owner"
 
         # Example groups and users
-        groups = client.groups.find(prefix="GROUP_NAME_PREFIX_HERE")
+        groups = list(client.groups.fetch(prefix="GROUP_NAME_PREFIX_HERE"))
         group = groups[0]
         user = client.users.find("USER_GUID_HERE")
         users_and_groups = [user, *groups]
@@ -208,11 +208,11 @@ class Permissions(ResourceSequence[Permission], Protocol):
         content_item.permissions.destroy(user)
 
         # Destroy the permission of a group (if principal_guid is a group)
-        group = client.groups.get(principal_guid)
+        group = client.groups.find(principal_guid)
         content_item.permissions.destroy(group)
 
         # Destroy the permissions of all groups with a matching prefix name
-        groups = client.groups.find(prefix=group_name_prefix)
+        groups = client.groups.fetch(prefix=group_name_prefix)
         for group in groups:
             content_item.permissions.destroy(group)
 
@@ -224,12 +224,7 @@ class Permissions(ResourceSequence[Permission], Protocol):
 
 
 def _principal_type(principal: object) -> str | None:
-    # Avoid circular imports
-    from .groups import Group
-
-    if isinstance(principal, Group):
-        return "group"
-    # Protocol-style users have no class to check, so they are told apart by fields.
+    # Users and groups have no public class to check, so they are told apart by fields.
     if isinstance(principal, Mapping) and "guid" in principal:
         if "username" in principal:
             return "user"

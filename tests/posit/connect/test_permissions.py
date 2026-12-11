@@ -50,7 +50,7 @@ def classic_group(client: Client):
         f"https://connect.example/__api__/v1/groups/{GROUP_GUID}",
         json=load_mock(f"v1/groups/{GROUP_GUID}.json"),
     )
-    return client.groups.get(GROUP_GUID)
+    return client.groups.find(GROUP_GUID)
 
 
 class TestPermissionDestroy:
