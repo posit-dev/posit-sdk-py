@@ -6,7 +6,7 @@ import posixpath
 
 from typing_extensions import Any, Iterable, Protocol, runtime_checkable
 
-from ..resources import Resource, ResourceSequence, _Resource, _ResourceSequence
+from ..resources import Resource, ResourceSequence, _ResourceSequence
 from .shiny_usage import ShinyUsageEvent, _ShinyUsage
 from .visits import VisitEvent, _Visits
 
@@ -151,11 +151,15 @@ def _from_shiny_usage(session: ShinyUsageEvent) -> dict[str, Any]:
 
 
 class _Usage(_ResourceSequence, Usage):
+    def _to_resource(self, result: dict) -> Any:
+        # A usage event has no identifier, so it has no path of its own.
+        return self._resource_class(self._ctx, self._path, **result)
+
     def fetch(self, **conditions) -> Iterable[UsageEvent]:
         visits = _Visits(self._ctx, posixpath.join(self._path, "content/visits"))
         shiny_usage = _ShinyUsage(self._ctx, posixpath.join(self._path, "shiny/usage"))
         # A generator, so the shiny usage request is made only once the visits run out.
         for visit in visits.fetch(**conditions):
-            yield _Resource(self._ctx, self._path, **_from_visit(visit))
+            yield self._to_resource(_from_visit(visit))
         for session in shiny_usage.fetch(**conditions):
-            yield _Resource(self._ctx, self._path, **_from_shiny_usage(session))
+            yield self._to_resource(_from_shiny_usage(session))

@@ -136,13 +136,31 @@ class TestShinyUsageFindBy:
     def test(self):
         url = f"https://connect.example/__api__/{PATH}"
         mock_get = [
-            responses.get(url, json=load_mock(f"{PATH}?limit=500.json")),
+            responses.get(
+                url,
+                json=load_mock(f"{PATH}?limit=500.json"),
+                match=[
+                    matchers.query_param_matcher(
+                        {"ended": "2018-09-15T18:01:00-05:00", "limit": 500}
+                    )
+                ],
+            ),
+            responses.get(
+                url,
+                json=load_mock(f"{PATH}?limit=500&next={NEXT}.json"),
+                match=[
+                    matchers.query_param_matcher(
+                        {"ended": "2018-09-15T18:01:00-05:00", "next": NEXT, "limit": 500}
+                    )
+                ],
+            ),
         ]
         c = connect.Client("https://connect.example", "12345")
 
         event = c.metrics.shiny_usage.find_by(ended="2018-09-15T18:01:00-05:00")
 
         assert mock_get[0].call_count == 1
+        assert mock_get[1].call_count == 0
         assert event
         assert event["content_guid"] == "bd1d2285-6c80-49af-8a83-a200effe3cb3"
 
