@@ -722,7 +722,7 @@ class ContentItem(Active, ContentItemRepositoryMixin, VanityMixin, BaseResource)
         # Render every Monday and Wednesday
         content.schedule.create(type="dayofweek", days=["monday", "wednesday"])
 
-        # Remove the schedule
+        # Destroy the schedule
         for schedule in content.schedule:
             schedule.destroy()
         ```

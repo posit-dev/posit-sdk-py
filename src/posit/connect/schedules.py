@@ -391,6 +391,9 @@ class Schedules(ResourceSequence[Schedule], Protocol):
     def find(self, uid: int | str, /) -> Schedule:
         """Find a schedule by its identifier.
 
+        Connect looks the identifier up across the whole server, so the schedule
+        found may belong to another variant.
+
         Parameters
         ----------
         uid : int | str
