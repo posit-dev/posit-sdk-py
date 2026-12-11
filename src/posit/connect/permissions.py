@@ -2,96 +2,84 @@
 
 from __future__ import annotations
 
-from requests.sessions import Session as Session
-from typing_extensions import TYPE_CHECKING, List, Optional, overload
+from typing_extensions import (
+    TYPE_CHECKING,
+    Any,
+    Iterable,
+    Mapping,
+    Protocol,
+    overload,
+    runtime_checkable,
+)
 
-from .resources import BaseResource, Resources
+from .resources import Resource, ResourceSequence, _Destroyable, _ResourceSequence
 
 if TYPE_CHECKING:
-    from .context import Context
     from .groups import Group
     from .users import User
 
 
-class Permission(BaseResource):
+class Permission(Resource, Protocol):
     def destroy(self) -> None:
-        """Destroy the permission."""
-        path = f"v1/content/{self['content_guid']}/permissions/{self['id']}"
-        self._ctx.client.delete(path)
+        """Destroy the permission.
 
-    @overload
-    def update(self, *args, role: str, **kwargs) -> None:
+        The principal loses the access to the content item that this permission granted.
+        """
+        ...
+
+    def update(self, **attributes: Any) -> None:
         """Update the permission.
 
         Parameters
         ----------
         role : str
-            The principal role.
+            The principal role. Either `"viewer"` or `"owner"`.
+        **attributes : Any
+            Other permission fields to send to Connect.
+
+        Examples
+        --------
+        >>> permission.update(role="owner")
         """
-
-    @overload
-    def update(self, *args, **kwargs) -> None:
-        """Update the permission."""
-
-    def update(self, *args, **kwargs) -> None:
-        """Update the permission."""
-        body = {
-            "principal_guid": self.get("principal_guid"),
-            "principal_type": self.get("principal_type"),
-            "role": self.get("role"),
-        }
-        body.update(dict(*args))
-        body.update(**kwargs)
-        path = f"v1/content/{self['content_guid']}/permissions/{self['id']}"
-        response = self._ctx.client.put(path, json=body)
-        super().update(**response.json())
+        ...
 
 
-class Permissions(Resources):
-    def __init__(self, ctx: Context, content_guid: str) -> None:
-        super().__init__(ctx)
-        self.content_guid = content_guid
-
-    def count(self) -> int:
-        """Count the number of permissions.
-
-        Returns
-        -------
-        int
-        """
-        return len(self.find())
-
+@runtime_checkable
+class Permissions(ResourceSequence[Permission], Protocol):
     @overload
     def create(self, /, *, principal_guid: str, principal_type: str, role: str) -> Permission: ...
 
     @overload
     def create(self, principal: User | Group, /, *, role: str) -> Permission: ...
 
-    def create(
-        self,
-        principal: Optional[User | Group] = None,
-        /,
-        **kwargs,
-    ) -> Permission:
+    def create(self, principal: User | Group | None = None, /, **attributes: Any) -> Permission:
         """Create a permission.
+
+        Grant a user or a group access to the content item.
 
         Parameters
         ----------
         principal : User | Group
-            The principal user or group to add.
-        role : str
-            The principal role. Currently only `"viewer"` and `"owner"` are supported.
+            The user or group to grant access to. Use this or `principal_guid` and
+            `principal_type`, not both.
         principal_guid : str
-            User guid or Group guid.
+            User guid or group guid.
         principal_type : str
             The principal type. Either `"user"` or `"group"`.
         role : str
-            The principal role. Currently only `"viewer"` and `"owner"` are supported
+            The principal role. Either `"viewer"` or `"owner"`.
 
         Returns
         -------
         Permission
             The created permission.
+
+        Raises
+        ------
+        TypeError
+            If `principal` is neither a user nor a group.
+        ValueError
+            If `principal` is given together with `principal_guid` or `principal_type`.
 
         Examples
         --------
@@ -133,65 +121,27 @@ class Permissions(Resources):
         )
 
         # Confirm new permissions
-        content_item.permissions.find()
+        list(content_item.permissions)
         ```
         """
-        if principal is not None:
-            # Avoid circular imports
-            from .groups import Group
-            from .users import User
+        ...
 
-            if isinstance(principal, User):
-                principal_type = "user"
-            elif isinstance(principal, Group):
-                principal_type = "group"
-            else:
-                raise TypeError(f"Invalid argument type: {type(principal).__name__}")
+    def fetch(self, **conditions: Any) -> Iterable[Permission]:
+        """Fetch the content item's permissions.
 
-            if "principal_guid" in kwargs:
-                raise ValueError("'principal_guid' can not be defined with `principal` present.")
-            if "principal_type" in kwargs:
-                raise ValueError("'principal_guid' can not be defined with `principal` present.")
-
-            # Set the corresponding kwargs
-            kwargs["principal_guid"] = principal["guid"]
-            kwargs["principal_type"] = principal_type
-
-        path = f"v1/content/{self.content_guid}/permissions"
-        response = self._ctx.client.post(path, json=kwargs)
-        return Permission(self._ctx, **response.json())
-
-    def find(self, **kwargs) -> List[Permission]:
-        """Find permissions.
+        Parameters
+        ----------
+        **conditions : Any
+            Field values each permission must have, for example `role="owner"`.
 
         Returns
         -------
-        List[Permission]
+        Iterable[Permission]
         """
-        path = f"v1/content/{self.content_guid}/permissions"
-        response = self._ctx.client.get(path)
-        kwargs_items = kwargs.items()
-        results = response.json()
-        if len(kwargs_items) > 0:
-            results = [
-                result
-                for result in results
-                if isinstance(result, dict) and (result.items() >= kwargs_items)
-            ]
-        return [Permission(self._ctx, **result) for result in results]
+        ...
 
-    def find_one(self, **kwargs) -> Permission | None:
-        """Find a permission.
-
-        Returns
-        -------
-        Permission | None
-        """
-        permissions = self.find(**kwargs)
-        return next(iter(permissions), None)
-
-    def get(self, uid: str) -> Permission:
-        """Get a permission.
+    def find(self, uid: str, /) -> Permission:
+        """Find a permission by its identifier.
 
         Parameters
         ----------
@@ -202,21 +152,40 @@ class Permissions(Resources):
         -------
         Permission
         """
-        path = f"v1/content/{self.content_guid}/permissions/{uid}"
-        response = self._ctx.client.get(path)
-        return Permission(self._ctx, **response.json())
+        ...
+
+    def find_by(self, **conditions: Any) -> Permission | None:
+        """Find the first permission matching the specified conditions.
+
+        There is no implied ordering, so if order matters, you should specify it yourself.
+
+        Parameters
+        ----------
+        **conditions : Any
+            Field values the permission must have, for example `principal_guid=user["guid"]`.
+
+        Returns
+        -------
+        Permission | None
+            The first permission matching the conditions, or `None` if no match is found.
+        """
+        ...
 
     def destroy(self, permission: str | Group | User | Permission, /) -> None:
-        """Remove supplied content item permission.
-
-        Removes provided permission from the content item's permissions.
+        """Remove a permission from the content item.
 
         Parameters
         ----------
         permission : str | Group | User | Permission
-            The content item permission to remove. If a `str` is received, it is compared against
-            the `Permissions`'s `principal_guid`. If a `Group` or `User` is received, the associated
-            `Permission` will be removed.
+            The permission to remove. A `str` is the permission id. A `Group` or `User` removes
+            the permission granted to that principal.
+
+        Raises
+        ------
+        ValueError
+            If a `Group` or `User` is given that has no permission on the content item.
+        TypeError
+            If `permission` is none of the accepted types.
 
         Examples
         --------
@@ -234,9 +203,6 @@ class Permissions(Resources):
         client = connect.Client()
         content_item = client.content.get(content_guid)
 
-        # Remove a single permission by principal_guid
-        content_item.permissions.destroy(principal_guid)
-
         # Remove by user (if principal_guid is a user)
         user = client.users.get(principal_guid)
         content_item.permissions.destroy(user)
@@ -251,26 +217,71 @@ class Permissions(Resources):
             content_item.permissions.destroy(group)
 
         # Confirm new permissions
-        content_item.permissions.find()
+        list(content_item.permissions)
         ```
         """
-        from .groups import Group
-        from .users import User
+        ...
 
+
+def _principal_type(principal: object) -> str:
+    # Told apart by their fields, not their class, so that users and groups from both the
+    # classic and the Protocol style are accepted.
+    if isinstance(principal, Mapping):
+        if "username" in principal:
+            return "user"
+        if "name" in principal:
+            return "group"
+    raise TypeError(f"Invalid argument type: {type(principal).__name__}")
+
+
+class _Permission(_Destroyable, Permission):
+    def update(self, **attributes: Any) -> None:  # pyright: ignore[reportIncompatibleMethodOverride]
+        # Connect requires the principal and role on every update, not only the changed fields.
+        body = {
+            "principal_guid": self.get("principal_guid"),
+            "principal_type": self.get("principal_type"),
+            "role": self.get("role"),
+            **attributes,
+        }
+        response = self._ctx.client.put(self._path, json=body)
+        super().update(**response.json())
+
+
+class _Permissions(_ResourceSequence, Permissions):
+    _resource_class = _Permission
+
+    def create(self, principal: User | Group | None = None, /, **attributes: Any) -> Permission:
+        if principal is not None:
+            principal_type = _principal_type(principal)
+            if "principal_guid" in attributes:
+                raise ValueError("'principal_guid' can not be defined with `principal` present.")
+            if "principal_type" in attributes:
+                raise ValueError("'principal_type' can not be defined with `principal` present.")
+            attributes["principal_guid"] = principal["guid"]
+            attributes["principal_type"] = principal_type
+
+        return super().create(**attributes)
+
+    def fetch(self, **conditions: Any) -> Iterable[Permission]:
+        # Connect does not filter permissions, so conditions are matched here and not sent.
+        return [
+            permission
+            for permission in super().fetch()
+            if permission.items() >= conditions.items()
+        ]
+
+    def destroy(self, permission: str | Group | User | Permission, /) -> None:
         if isinstance(permission, str):
-            permission_obj = self.get(permission)
-        elif isinstance(permission, (Group, User)):
+            self.find(permission).destroy()
+        elif isinstance(permission, _Permission):
+            permission.destroy()
+        elif isinstance(permission, Mapping) and "guid" in permission:
             principal_guid: str = permission["guid"]
-            permission_obj = self.find_one(
-                principal_guid=principal_guid,
-            )
-            if permission_obj is None:
+            match = self.find_by(principal_guid=principal_guid)
+            if match is None:
                 raise ValueError(f"Permission with principal_guid '{principal_guid}' not found.")
-        elif isinstance(permission, Permission):
-            permission_obj = permission
+            match.destroy()
         else:
             raise TypeError(
                 f"destroy() expected `permission=` to have type `str | User | Group | Permission`. Received `{permission}` of type `{type(permission)}`.",
             )
-
-        permission_obj.destroy()

@@ -39,15 +39,15 @@ class TestContentPermissions:
         assert cls.client.groups.count() == 0
 
     def teardown_method(self):
-        for permission in self.content.permissions.find():
+        for permission in self.content.permissions:
             permission.destroy()
 
     def principal_guids(self):
-        return [permission["principal_guid"] for permission in self.content.permissions.find()]
+        return [permission["principal_guid"] for permission in self.content.permissions]
 
     def test_starts_empty(self):
-        assert self.content.permissions.find() == []
-        assert self.content.permissions.count() == 0
+        assert list(self.content.permissions) == []
+        assert len(self.content.permissions) == 0
 
     def test_create_with_principal_fields(self):
         permission = self.content.permissions.create(
@@ -81,13 +81,13 @@ class TestContentPermissions:
         self.content.permissions.create(self.group_friends, role="owner")
 
         assert self.principal_guids() == [self.user_aron["guid"], self.group_friends["guid"]]
-        assert self.content.permissions.count() == 2
+        assert len(self.content.permissions) == 2
 
     def test_read_matching(self):
         self.content.permissions.create(self.user_aron, role="viewer")
         self.content.permissions.create(self.group_friends, role="owner")
 
-        owners = self.content.permissions.find(role="owner")
+        owners = self.content.permissions.fetch(role="owner")
         assert [permission["principal_guid"] for permission in owners] == [
             self.group_friends["guid"]
         ]
@@ -96,16 +96,16 @@ class TestContentPermissions:
         self.content.permissions.create(self.user_aron, role="viewer")
         self.content.permissions.create(self.group_friends, role="owner")
 
-        permission = self.content.permissions.find_one(principal_type="group")
+        permission = self.content.permissions.find_by(principal_type="group")
         assert permission is not None
         assert permission["principal_guid"] == self.group_friends["guid"]
 
-        assert self.content.permissions.find_one(principal_guid=self.user_bill["guid"]) is None
+        assert self.content.permissions.find_by(principal_guid=self.user_bill["guid"]) is None
 
     def test_read_by_id(self):
         created = self.content.permissions.create(self.user_aron, role="viewer")
 
-        permission = self.content.permissions.get(created["id"])
+        permission = self.content.permissions.find(created["id"])
 
         assert permission == created
 
@@ -115,7 +115,7 @@ class TestContentPermissions:
         permission.update(role="viewer")
 
         assert permission["role"] == "viewer"
-        assert self.content.permissions.get(permission["id"])["role"] == "viewer"
+        assert self.content.permissions.find(permission["id"])["role"] == "viewer"
 
     def test_destroy_permission(self):
         permission = self.content.permissions.create(self.user_aron, role="viewer")

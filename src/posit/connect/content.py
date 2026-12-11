@@ -28,7 +28,7 @@ from .context import requires
 from .env import EnvVars
 from .jobs import _Jobs
 from .oauth.associations import ContentItemAssociations
-from .permissions import Permissions
+from .permissions import Permissions, _Permissions
 from .repository import ContentItemRepositoryMixin
 from .resources import Active, BaseResource, Resources, _ResourceSequence
 from .schedules import Schedules
@@ -652,7 +652,8 @@ class ContentItem(Active, ContentItemRepositoryMixin, VanityMixin, BaseResource)
 
     @property
     def permissions(self) -> Permissions:
-        return Permissions(self._ctx, self["guid"])
+        path = posixpath.join(self._path, "permissions")
+        return _Permissions(self._ctx, path, uid="id")
 
     @property
     def owner(self) -> dict:
