@@ -1,135 +1,175 @@
-from unittest import mock
-
 import responses
 from responses import matchers
 
 from posit import connect
-from posit.connect.metrics import visits
 
-from ..api import load_mock, load_mock_dict
+from ..api import load_mock
 
-
-class TestVisitAttributes:
-    @classmethod
-    def setup_class(cls):
-        results = load_mock_dict("v1/instrumentation/content/visits?limit=500.json")["results"]
-        assert isinstance(results, list)
-        first_result_dict = results[0]
-        assert isinstance(first_result_dict, dict)
-        cls.visit = visits.VisitEvent(
-            mock.Mock(),
-            **first_result_dict,
-        )
-
-    def test_content_guid(self):
-        assert self.visit.content_guid == "bd1d2285-6c80-49af-8a83-a200effe3cb3"
-
-    def test_user_guid(self):
-        assert self.visit.user_guid == "08e3a41d-1f8e-47f2-8855-f05ea3b0d4b2"
-
-    def test_variant_key(self):
-        assert self.visit.variant_key == "HidI2Kwq"
-
-    def test_rendering_id(self):
-        assert self.visit.rendering_id == 7
-
-    def test_bundle_id(self):
-        assert self.visit.bundle_id == 33
-
-    def test_time(self):
-        assert self.visit.time == "2018-09-15T18:00:00-05:00"
-
-    def test_data_version(self):
-        assert self.visit.data_version == 1
-
-    def test_path(self):
-        assert self.visit.path == "/logs"
+NEXT = "23948901087"
 
 
-class TestVisitsFind:
+def mock_pages(path: str):
+    """Mock an endpoint's two pages: one result, then an empty last page."""
+    url = f"https://connect.example/__api__/{path}"
+    return [
+        responses.get(
+            url,
+            json=load_mock(f"{path}?limit=500.json"),
+            match=[matchers.query_param_matcher({"limit": 500})],
+        ),
+        responses.get(
+            url,
+            json=load_mock(f"{path}?limit=500&next={NEXT}.json"),
+            match=[matchers.query_param_matcher({"next": NEXT, "limit": 500})],
+        ),
+    ]
+
+
+PATH = "v1/instrumentation/content/visits"
+
+
+class TestVisitsFields:
     @responses.activate
     def test(self):
-        # behavior
-        mock_get = [
-            responses.get(
-                "https://connect.example/__api__/v1/instrumentation/content/visits",
-                json=load_mock("v1/instrumentation/content/visits?limit=500.json"),
-                match=[
-                    matchers.query_param_matcher(
-                        {
-                            "limit": 500,
-                        },
-                    ),
-                ],
-            ),
-            responses.get(
-                "https://connect.example/__api__/v1/instrumentation/content/visits",
-                json=load_mock(
-                    "v1/instrumentation/content/visits?limit=500&next=23948901087.json"
-                ),
-                match=[
-                    matchers.query_param_matcher(
-                        {
-                            "next": "23948901087",
-                            "limit": 500,
-                        },
-                    ),
-                ],
-            ),
-        ]
-
-        # setup
+        mock_pages(PATH)
         c = connect.Client("https://connect.example", "12345")
 
-        # invoke
-        events = visits.Visits(c._ctx).find()
+        event = c.metrics.visits[0]
 
-        # assert
+        assert event["content_guid"] == "bd1d2285-6c80-49af-8a83-a200effe3cb3"
+        assert event["user_guid"] == "08e3a41d-1f8e-47f2-8855-f05ea3b0d4b2"
+        assert event["variant_key"] == "HidI2Kwq"
+        assert event["rendering_id"] == 7
+        assert event["bundle_id"] == 33
+        assert event["time"] == "2018-09-15T18:00:00-05:00"
+        assert event["data_version"] == 1
+        assert event["path"] == "/logs"
+
+    @responses.activate
+    def test_no_attribute_access(self):
+        mock_pages(PATH)
+        c = connect.Client("https://connect.example", "12345")
+
+        event = c.metrics.visits[0]
+
+        assert not hasattr(event, "content_guid")
+
+
+class TestVisitsRead:
+    @responses.activate
+    def test_reads_every_page_once(self):
+        mock_get = mock_pages(PATH)
+        c = connect.Client("https://connect.example", "12345")
+
+        events = c.metrics.visits
+
+        assert len(events) == 1
+        assert len(list(events)) == 1
+        assert mock_get[0].call_count == 1
+        assert mock_get[1].call_count == 1
+
+    @responses.activate
+    def test_first_costs_one_page(self):
+        mock_get = mock_pages(PATH)
+        c = connect.Client("https://connect.example", "12345")
+
+        event = c.metrics.visits[0]
+
+        assert mock_get[0].call_count == 1
+        assert mock_get[1].call_count == 0
+        assert event["content_guid"] == "bd1d2285-6c80-49af-8a83-a200effe3cb3"
+
+    @responses.activate
+    def test_obtaining_the_sequence_again_asks_again(self):
+        mock_get = mock_pages(PATH)
+        c = connect.Client("https://connect.example", "12345")
+
+        c.metrics.visits[0]
+        c.metrics.visits[0]
+
+        assert mock_get[0].call_count == 2
+
+
+class TestVisitsFetch:
+    @responses.activate
+    def test(self):
+        mock_get = mock_pages(PATH)
+        c = connect.Client("https://connect.example", "12345")
+
+        events = list(c.metrics.visits.fetch())
+
         assert mock_get[0].call_count == 1
         assert mock_get[1].call_count == 1
         assert len(events) == 1
 
+    @responses.activate
+    def test_conditions(self):
+        mock_get = responses.get(
+            f"https://connect.example/__api__/{PATH}",
+            json=load_mock(f"{PATH}?limit=500&next={NEXT}.json"),
+            match=[
+                matchers.query_param_matcher(
+                    {
+                        "content_guid": "bd1d2285-6c80-49af-8a83-a200effe3cb3",
+                        "min_data_version": 1,
+                        "from": "2018-09-15T00:00:00Z",
+                        "to": "2018-09-16T00:00:00Z",
+                        "limit": 500,
+                    }
+                )
+            ],
+        )
+        c = connect.Client("https://connect.example", "12345")
 
-class TestVisitsFindOne:
+        events = list(
+            c.metrics.visits.fetch(
+                content_guid="bd1d2285-6c80-49af-8a83-a200effe3cb3",
+                min_data_version=1,
+                start="2018-09-15T00:00:00Z",
+                end="2018-09-16T00:00:00Z",
+            )
+        )
+
+        assert mock_get.call_count == 1
+        assert events == []
+
+
+class TestVisitsFindBy:
     @responses.activate
     def test(self):
-        # behavior
+        url = f"https://connect.example/__api__/{PATH}"
         mock_get = [
             responses.get(
-                "https://connect.example/__api__/v1/instrumentation/content/visits",
-                json=load_mock("v1/instrumentation/content/visits?limit=500.json"),
-                match=[
-                    matchers.query_param_matcher(
-                        {
-                            "limit": 500,
-                        },
-                    ),
-                ],
+                url,
+                json=load_mock(f"{PATH}?limit=500.json"),
+                match=[matchers.query_param_matcher({"path": "/logs", "limit": 500})],
             ),
             responses.get(
-                "https://connect.example/__api__/v1/instrumentation/content/visits",
-                json=load_mock(
-                    "v1/instrumentation/content/visits?limit=500&next=23948901087.json"
-                ),
+                url,
+                json=load_mock(f"{PATH}?limit=500&next={NEXT}.json"),
                 match=[
-                    matchers.query_param_matcher(
-                        {
-                            "next": "23948901087",
-                            "limit": 500,
-                        },
-                    ),
+                    matchers.query_param_matcher({"path": "/logs", "next": NEXT, "limit": 500})
                 ],
             ),
         ]
-
-        # setup
         c = connect.Client("https://connect.example", "12345")
 
-        # invoke
-        event = visits.Visits(c._ctx).find_one()
+        event = c.metrics.visits.find_by(path="/logs")
 
-        # assert
         assert mock_get[0].call_count == 1
         assert mock_get[1].call_count == 0
         assert event
-        assert event.content_guid == "bd1d2285-6c80-49af-8a83-a200effe3cb3"
+        assert event["content_guid"] == "bd1d2285-6c80-49af-8a83-a200effe3cb3"
+
+    @responses.activate
+    def test_none(self):
+        mock_get = responses.get(
+            f"https://connect.example/__api__/{PATH}",
+            json=load_mock(f"{PATH}?limit=500&next={NEXT}.json"),
+        )
+        c = connect.Client("https://connect.example", "12345")
+
+        event = c.metrics.visits.find_by(content_guid="not-found")
+
+        assert mock_get.call_count == 1
+        assert event is None

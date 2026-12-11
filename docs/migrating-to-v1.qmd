@@ -241,3 +241,28 @@ New: `client.users.find_by(**conditions)` also accepts field values, such as `cl
 `user.groups` is a sequence: iterate, index or take its `len`. It asks Connect once, so read the property again after `add` or `remove`. `user.groups.remove(group)` replaces `delete` because it takes the user out of the group and leaves the group itself on the server.
 
 `User`, `Users` and `UserGroups` are now types that describe a user, the users on a server and the groups of a user. They can be used in type hints but cannot be constructed, and `isinstance(x, User)` no longer works. `User.UpdateUser`, `Users.CreateUser` and `Users.FindUser` are removed.
+
+## Usage metrics
+
+| Before | After |
+|---|---|
+| `client.metrics.usage.find()` | `client.metrics.usage`, or `client.metrics.usage.fetch()` |
+| `client.metrics.usage.find(content_guid=guid, start=start, end=end)` | `client.metrics.usage.fetch(content_guid=guid, start=start, end=end)` |
+| `client.metrics.usage.find_one()` | `client.metrics.usage[0]`, or `next(iter(client.metrics.usage), None)` |
+| `client.metrics.usage.find_one(content_guid=guid, start=start)` | `next(iter(client.metrics.usage.fetch(content_guid=guid, start=start)), None)` |
+| `Visits(ctx).find(...)`, `Visits(ctx).find_one(...)` | `client.metrics.visits.fetch(...)`, `next(iter(client.metrics.visits.fetch(...)), None)` |
+| `ShinyUsage(ctx).find(...)`, `ShinyUsage(ctx).find_one(...)` | `client.metrics.shiny_usage.fetch(...)`, `next(iter(client.metrics.shiny_usage.fetch(...)), None)` |
+| `event.content_guid`, `event.started`, `event.path` | `event["content_guid"]`, `event["started"]`, `event["path"]` |
+| `UsageEvent.from_event(event)`, `from_visit_event`, `from_shiny_usage_event` | Removed; read `client.metrics.usage` |
+
+Unchanged: the conditions `content_guid`, `min_data_version`, `start` and `end`, and the fields of each event. `client.metrics.usage` still reads visits first and then Shiny sessions, and gives both the same fields.
+
+New: `client.metrics.visits` and `client.metrics.shiny_usage`, which replace constructing `Visits` and `ShinyUsage` from a context. All three sequences have `find_by(**conditions)`, which matches on an event's fields, for example `client.metrics.visits.find_by(path="/logs")`. To take the first event inside a time window, use `fetch` as shown above: `start`, `end` and `min_data_version` are conditions for `fetch`, not fields of an event.
+
+`fetch` returns an iterable that asks Connect for a page of events when iteration reaches it, where `find` read every page and returned a list. It can be read once, and a request that fails raises when iteration reaches it, not when `fetch` is called. Wrap it in `list(...)` to index it, take its length or read it again. `client.metrics.usage` asks for Shiny sessions only once every visit has been read.
+
+Removed: `find_one` on all three sequences, and the `UsageEvent.from_event`, `from_visit_event` and `from_shiny_usage_event` constructors.
+
+`find_by` also sends its conditions to Connect as query parameters, as it does for every resource. Connect ignores the ones it does not filter on.
+
+`Usage`, `UsageEvent`, `Visits`, `VisitEvent`, `ShinyUsage` and `ShinyUsageEvent` are now types that describe the sequences and their events. They can be used in type hints but cannot be constructed.
