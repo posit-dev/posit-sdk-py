@@ -51,6 +51,7 @@ class TestSystem:
 
         # Test actual destroy
         task = cache.destroy()
+        assert task is not None
         task.wait_for()
 
         # Verify cache was removed

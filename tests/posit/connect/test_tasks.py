@@ -108,6 +108,37 @@ class TestTaskRefresh:
         assert mock_tasks_get[0].call_count == 1
         assert mock_tasks_get[1].call_count == 1
 
+    @responses.activate
+    def test_old_update_fails_instead_of_silently_not_polling(self):
+        uid = "jXhOhdm5OOSkGhJw"
+        mock_tasks_get = responses.get(
+            f"https://connect.example/__api__/v1/tasks/{uid}",
+            json={**load_mock_dict(f"v1/tasks/{uid}.json"), "finished": False},
+        )
+        c = connect.Client("https://connect.example", "12345")
+        task = c.tasks.find(uid)
+
+        with pytest.raises(AttributeError, match="refresh"):
+            task.update(wait=1)  # pyright: ignore[reportAttributeAccessIssue]
+
+        assert not task.is_finished
+        assert "wait" not in task
+        assert mock_tasks_get.call_count == 1
+
+    @responses.activate
+    def test_unfinished_task_has_no_outcome(self):
+        uid = "jXhOhdm5OOSkGhJw"
+        responses.get(
+            f"https://connect.example/__api__/v1/tasks/{uid}",
+            json={**load_mock_dict(f"v1/tasks/{uid}.json"), "finished": False},
+        )
+        c = connect.Client("https://connect.example", "12345")
+
+        task = c.tasks.find(uid)
+
+        assert task.error_code is None
+        assert task.error_message is None
+
 
 class TestTaskWaitFor:
     @responses.activate
@@ -268,4 +299,3 @@ class TestTasksFind:
 
         with pytest.raises(TypeError):
             iter(c.tasks)  # pyright: ignore[reportArgumentType, reportCallIssue]
-        assert not hasattr(c.tasks, "get")

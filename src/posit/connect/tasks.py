@@ -172,6 +172,11 @@ class _Task(_Resource, Task):
         response = self._ctx.client.get(self._path, params=_params(first, wait))
         super().update(**response.json())
 
+    def update(self, *_args, **_kwargs) -> None:  # pyright: ignore[reportIncompatibleMethodOverride]
+        # Without this, 0.x polling loops calling task.update() would fall through
+        # to dict.update, make no request and never finish.
+        raise AttributeError("'Task' object has no attribute 'update'. Use 'refresh' instead.")
+
     def wait_for(self, *, wait: int = 1, max_attempts: int | None = None) -> None:
         attempts = 0
         while not self.is_finished:
@@ -196,6 +201,7 @@ class _Tasks(Tasks):
         response = self._ctx.client.get(path, params=_params(first, wait))
         return _Task(self._ctx, path, **response.json())
 
-    def _to_resource(self, result: dict) -> Task:
-        path = posixpath.join(self._path, str(result["id"]))
-        return _Task(self._ctx, path, **result)
+
+def _task_from_response(ctx: Context, result: dict) -> Task:
+    """Build a task from an endpoint that answers with the task itself, not its identifier."""
+    return _Task(ctx, posixpath.join("v1/tasks", str(result["id"])), **result)

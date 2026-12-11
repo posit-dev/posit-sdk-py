@@ -49,8 +49,10 @@ New: `content.bundles.find_by(**conditions)`.
 
 Unchanged: `task.wait_for()`, `task.is_finished`, `task.error_code` and `task.error_message`. Everything that starts server work still returns a task: `bundle.deploy()`, `content.deploy()`, `content.render()`, `variant.render()` and destroying a runtime cache.
 
-Renamed: `task.update()` is now `task.refresh()`, because it reads the task's current state from Connect and changes nothing there. `update` is kept for resources Connect can modify.
+`task.refresh()` replaces `task.update()` because it reads the task's current state from Connect and changes nothing there; `update` is kept for resources Connect can modify. Calling `task.update()` now raises an error that points at `refresh`.
 
-Removed: nothing else. Connect cannot list tasks, so `client.tasks` is not a sequence: it has `find` only, and cannot be iterated, indexed or measured.
+Removed: passing the identifier by name (`get(uid=...)`); pass it positionally. `find` and `refresh` accept only `first` and `wait`, the two parameters Connect supports.
+
+Connect cannot list tasks, so `client.tasks` is not a sequence: it has `find` only, and cannot be iterated, indexed or measured.
 
 `Task` and `Tasks` are now types that describe a task and the tasks on a server. They can be used in type hints but cannot be constructed.
