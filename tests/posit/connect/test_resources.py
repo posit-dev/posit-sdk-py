@@ -350,6 +350,38 @@ class TestOffsetPaginatedResourceSequence:
         assert second_page.call_count == 2
 
     @responses.activate
+    def test_finding_a_resource_on_the_first_page_requests_only_that_page(self):
+        first_page, second_page = _mock_two_pages_of_packages()
+        c = Client("https://connect.example", "12345")
+        c._ctx.version = None
+
+        found = c.packages.find_by(name="posit")
+
+        assert found is not None
+        assert first_page.call_count == 1
+        assert second_page.call_count == 0
+
+    @responses.activate
+    def test_checking_for_any_resources_requests_only_the_first_page(self):
+        first_page, second_page = _mock_two_pages_of_packages()
+        c = Client("https://connect.example", "12345")
+        c._ctx.version = None
+
+        assert c.packages
+
+        assert first_page.call_count == 1
+        assert second_page.call_count == 0
+
+    @responses.activate
+    def test_an_index_that_is_not_an_integer_is_a_type_error(self):
+        _mock_two_pages_of_packages()
+        c = Client("https://connect.example", "12345")
+        c._ctx.version = None
+
+        with pytest.raises(TypeError):
+            c.packages["flask"]  # pyright: ignore[reportArgumentType, reportCallIssue]
+
+    @responses.activate
     def test_a_failed_page_is_not_mistaken_for_the_end(self):
         # responses serves the first of several matching mocks once, then the next.
         responses.get(
@@ -412,6 +444,15 @@ class TestCursorPaginatedResourceSequence:
 
         assert first_page.call_count == 1
         assert second_page.call_count == 1
+
+    @responses.activate
+    def test_obtaining_the_sequence_again_requests_again(self):
+        first_page, _ = self._mock_two_pages_of_visits()
+        c = Client("https://connect.example", "12345")
+
+        assert self._visits(c)[0] == self._visits(c)[0]
+
+        assert first_page.call_count == 2
 
     @responses.activate
     def test_fetch_with_conditions_always_asks_connect(self):

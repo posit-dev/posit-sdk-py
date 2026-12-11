@@ -9,6 +9,5 @@ Where Connect returns a sequence in pages, by offset or by cursor, the pages are
 ## Considered Options
 
 - **Read every page at first use.** Rejected: taking the first of 20,000 users would cost 40 requests, and an unfiltered read of visits would pull the whole history.
-
 - **Always re-fetch.** Rejected: `for x in seq` followed by `len(seq)` costs two requests, and `list(seq)` already cost two on its own.
 - **Cache with explicit invalidation** (a `refresh()` method, or invalidating on `create`). Rejected for now: more surface than the problem needs while sequences are this cheap to re-obtain.

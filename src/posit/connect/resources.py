@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import operator
 import posixpath
 import re
 import warnings
@@ -129,11 +130,17 @@ class _Updatable(_Resource):
 T = TypeVar("T", bound=Resource)
 
 
-def _count_read_by(index: slice) -> int | None:
-    """How many resources a slice needs read, or None when that depends on the length."""
+def _prefix_needed_by(index: slice) -> int | None:
+    """How many leading resources a slice needs, or None when that depends on the length."""
     forwards = index.step is None or index.step > 0
-    from_the_start = (index.start or 0) >= 0 and index.stop is not None and index.stop >= 0
-    return index.stop if forwards and from_the_start else None
+    no_negative_bounds = (index.start or 0) >= 0 and index.stop is not None and index.stop >= 0
+    return index.stop if forwards and no_negative_bounds else None
+
+
+def _resources_in_pages(sequence: _ResourceSequence, paginator: Paginator | CursorPaginator):
+    for page in paginator.fetch_pages():
+        for result in page.results:
+            yield sequence._to_resource(result)
 
 
 class ResourceSequence(Protocol[T]):
@@ -159,8 +166,8 @@ class _ResourceSequence(Sequence[T], ResourceSequence[T]):
         self._ctx = ctx
         self._path = path
         self._uid = uid
-        self._read: List[Any] = []
-        self._unread: Iterator[Any] | None = None
+        self._fetched: List[Any] = []
+        self._unfetched: Iterator[Any] | None = None
 
     def _resources(self, count: int | None = None) -> List[Any]:
         """Return the resources read so far, first reading on until there are `count` of them.
@@ -169,19 +176,19 @@ class _ResourceSequence(Sequence[T], ResourceSequence[T]):
         paginated `fetch` is consumed only as far as needed, so each page is requested at
         most once and only when something reads that far. With no `count`, read everything.
         """
-        if self._unread is None:
-            self._unread = iter(self.fetch())
+        if self._unfetched is None:
+            self._unfetched = iter(self.fetch())
         try:
-            while count is None or len(self._read) < count:
-                self._read.append(next(self._unread))
+            while count is None or len(self._fetched) < count:
+                self._fetched.append(next(self._unfetched))
         except StopIteration:
             pass
         except BaseException:
             # A failed generator cannot resume, and would otherwise look like the end.
-            self._read = []
-            self._unread = None
+            self._fetched = []
+            self._unfetched = None
             raise
-        return self._read
+        return self._fetched
 
     def _to_resource(self, result: dict) -> Any:
         path = posixpath.join(self._path, str(result[self._uid]))
@@ -189,17 +196,21 @@ class _ResourceSequence(Sequence[T], ResourceSequence[T]):
 
     def __getitem__(self, index: Any) -> Any:
         if isinstance(index, slice):
-            return self._resources(_count_read_by(index))[index]
-        position = index.__index__()
+            return self._resources(_prefix_needed_by(index))[index]
+        position = operator.index(index)
         return self._resources(position + 1 if position >= 0 else None)[position]
 
     def __len__(self) -> int:
         return len(self._resources())
 
+    def __bool__(self) -> bool:
+        # Without this, truthiness falls back to `len` and reads every page.
+        return len(self._resources(1)) > 0
+
     def __iter__(self) -> Iterator[T]:
         position = 0
         while position < len(self._resources(position + 1)):
-            yield self._read[position]
+            yield self._fetched[position]
             position += 1
 
     def __str__(self) -> str:
@@ -247,8 +258,7 @@ class _PaginatedResourceSequence(_ResourceSequence):
 
     def fetch(self, **conditions):
         paginator = Paginator(self._ctx, self._path, dict(**conditions), page_size=self._page_size)
-        for page in paginator.fetch_pages():
-            yield from [self._to_resource(result) for result in page.results]
+        return _resources_in_pages(self, paginator)
 
 
 class _CursorPaginatedResourceSequence(_ResourceSequence):
@@ -258,9 +268,9 @@ class _CursorPaginatedResourceSequence(_ResourceSequence):
         return self._resource_class(self._ctx, self._path, **result)
 
     def fetch(self, **conditions):
-        paginator = CursorPaginator(self._ctx, self._path, dict(**conditions))
-        for page in paginator.fetch_pages():
-            yield from [self._to_resource(result) for result in page.results]
+        return _resources_in_pages(
+            self, CursorPaginator(self._ctx, self._path, dict(**conditions))
+        )
 
 
 def _matches_exact(item: BaseResource, key: str, value: str):
