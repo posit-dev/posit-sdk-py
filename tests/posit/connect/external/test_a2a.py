@@ -2081,3 +2081,66 @@ def test_the_cap_of_eight_applies_after_the_filter():
     message = _reply_for(hit["quote"], [_turn(_measure(*misses, hit))])
 
     assert message["metadata"]["commons"]["verifiedResults"] == [hit]
+
+
+# ---- One rule for paragraphs, and a cut that scopes its evidence ---------------------------------
+
+
+def test_an_empty_quote_never_matches_after_a_hard_cut():
+    message = _reply_for("a" * 200, [_turn(_measure(_fact("")))], max_reply_chars=100)
+
+    assert _text_of(message) == "a" * (100 - len(CUT)) + CUT
+    assert "verifiedResults" not in message["metadata"]["commons"]
+
+
+def test_crlf_paragraph_breaks_are_cut_and_matched_like_line_feed_breaks():
+    raw = "\r\n\r\n".join(PARAGRAPHS)
+    exchange = [_turn(_measure(_fact(PARAGRAPHS[0]), _fact(PARAGRAPHS[2])))]
+
+    message = _reply_for(raw, exchange, max_reply_chars=122 + len(CUT))
+
+    assert _text_of(message) == f"{PARAGRAPHS[0]}\n\n{PARAGRAPHS[1]}" + CUT
+    assert message["metadata"]["commons"]["verifiedResults"] == [_fact(PARAGRAPHS[0])]
+
+
+def test_a_quote_matches_a_paragraph_that_follows_a_crlf_break():
+    message = _reply_for(f"Queue size\r\n\r\n{QUOTE}", [_turn(_measure(_fact(QUOTE)))])
+
+    assert _text_of(message) == f"Queue size\n\n{QUOTE}"
+    assert message["metadata"]["commons"]["verifiedResults"] == [_fact(QUOTE)]
+
+
+def test_many_blank_lines_are_one_paragraph_break():
+    raw = "One.\n\n\n\n  \n\t\nTwo."
+
+    assert _text_of(_reply_for(raw)) == "One.\n\nTwo."
+
+
+def test_a_paragraph_cut_never_lets_a_quote_match_the_notice():
+    exchange = [_turn(_measure(_fact(NOTICE)))]
+
+    message = _reply_for("\n\n".join(PARAGRAPHS), exchange, max_reply_chars=122 + len(CUT))
+
+    assert _text_of(message).endswith(NOTICE)
+    assert "verifiedResults" not in message["metadata"]["commons"]
+
+
+def test_a_hard_cut_drops_the_white_space_before_the_notice():
+    raw = "a" * 10 + " " * 5 + "b" * 100
+
+    message = _reply_for(raw, max_reply_chars=12 + len(CUT))
+
+    assert _text_of(message) == "a" * 10 + CUT
+
+
+def test_paragraphs_are_trimmed_like_javascript_trim():
+    # JavaScript trims U+FEFF and keeps U+001C. Python str.strip does the opposite.
+    exchange = [_turn(_measure(_fact("Fact one."), _fact("\x1cFact two.\x1c")))]
+    raw = "Intro\n\n﻿Fact one.\n\n\x1cFact two.\x1c"
+
+    message = _reply_for(raw, exchange)
+
+    assert message["metadata"]["commons"]["verifiedResults"] == [
+        _fact("Fact one."),
+        _fact("\x1cFact two.\x1c"),
+    ]

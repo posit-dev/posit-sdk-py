@@ -247,10 +247,12 @@ _JS_WHITESPACE = (
 # The caller cuts the text of a reply at 20,000 characters, and refuses a reply of more than 1 MiB.
 _DEFAULT_MAX_REPLY_CHARS = 20_000
 _TRUNCATION_NOTICE = "[The server cut this reply because it was too long.]"
-# The notice is its own paragraph, so no paragraph of the answer holds it.
-_TRUNCATION_CUT = f"\n\n{_TRUNCATION_NOTICE}"
-# The caller splits the text of a reply into paragraphs at this break.
-_PARAGRAPH_BREAK = re.compile(r"\r?\n[ \t]*\r?\n")
+# The server writes every paragraph break as this separator, and the notice is its own paragraph.
+_PARAGRAPH_SEPARATOR = "\n\n"
+_TRUNCATION_CUT = _PARAGRAPH_SEPARATOR + _TRUNCATION_NOTICE
+# A line break followed by blank lines. The caller splits the text of a reply into paragraphs at
+# each blank line, and the server collapses a run of them into one separator.
+_PARAGRAPH_BREAK = re.compile(r"\r?\n(?:[ \t]*\r?\n)+")
 
 _TRUSTED = "Trusted"
 _CITED = "Cited"
@@ -272,7 +274,6 @@ _ASIDE_CLOSE = re.compile(r"</shiny-aside>", re.IGNORECASE)
 _COMMONS_TAGS = re.compile(
     r"</?(?:span|blockquote|commons-provenance-info)\b[^<>]*>", re.IGNORECASE
 )
-_BLANK_LINE = re.compile(r"\n\s*\n")
 
 
 class Turn(Protocol):
@@ -875,43 +876,50 @@ def _fit_answer(answer: _Answer, max_chars: int) -> _Answer:
     server keeps a citation or a verified result only when its quote is a whole paragraph of the
     text it reads, so an entry stays only when its quote is a whole paragraph that the cut kept.
     """
-    text, whole = _cut_to_limit(answer.text, max_chars)
-    paragraphs = _whole_paragraphs(whole)
+    cut = _cut_to_limit(answer.text, max_chars)
     return answer._replace(
-        text=text,
-        citations=_supported(answer.citations, paragraphs),
-        verified_results=_supported(answer.verified_results, paragraphs),
+        text=cut.text,
+        citations=_supported(answer.citations, cut.whole_paragraphs),
+        verified_results=_supported(answer.verified_results, cut.whole_paragraphs),
     )
 
 
-def _cut_to_limit(text: str, limit: int) -> tuple[str, str]:
-    """Return the text cut to ``limit`` characters, and the part of it that has whole paragraphs.
+class _CutText(NamedTuple):
+    """A text within the limit, and the paragraphs of it that the cut left whole."""
 
-    A text within the limit is unchanged. A longer text is cut at the last paragraph break that
-    leaves room for the notice, and the notice is its own paragraph. When not even the first
-    paragraph fits, the cut is hard, and no part of the result counts as a whole paragraph. A hard
-    cut ends in a part of a paragraph, and that part must never match a shorter quote. The
-    notice is never part of the second value.
+    text: str
+    whole_paragraphs: set[str]
+
+
+def _cut_to_limit(text: str, limit: int) -> _CutText:
+    """Cut the text to ``limit`` characters, and say which paragraphs of the result are whole.
+
+    A text within the limit is unchanged, and all of its paragraphs are whole. A longer text is
+    cut at the last paragraph break that leaves room for the notice, and the notice is its own
+    paragraph. The notice is never a whole paragraph of the answer. When not even the first
+    paragraph fits, the cut is hard, in the middle of a paragraph, and no paragraph is whole.
+    The part that a hard cut leaves must never match a shorter quote.
     """
     if len(text) <= limit:
-        return text, text
+        return _CutText(text, _whole_paragraphs(text))
     room = limit - len(_TRUNCATION_CUT)
     whole_end = 0
     for paragraph_break in _PARAGRAPH_BREAK.finditer(text):
         end = paragraph_break.start()
-        while end > 0 and text[end - 1].isspace():
+        while end > 0 and text[end - 1] in _JS_WHITESPACE:
             end -= 1
         if end > room:
             break
         whole_end = end
     if whole_end == 0:
-        return text[:room].rstrip() + _TRUNCATION_CUT, ""
-    return text[:whole_end] + _TRUNCATION_CUT, text[:whole_end]
+        return _CutText(text[:room].rstrip(_JS_WHITESPACE) + _TRUNCATION_CUT, set())
+    return _CutText(text[:whole_end] + _TRUNCATION_CUT, _whole_paragraphs(text[:whole_end]))
 
 
 def _whole_paragraphs(text: str) -> set[str]:
-    """Return the paragraphs of a text, split and trimmed as the caller of the server reads them."""
-    return {paragraph.strip() for paragraph in _PARAGRAPH_BREAK.split(text)}
+    """Return the non-empty paragraphs of a text, split and trimmed as the caller reads them."""
+    paragraphs = (_js_trim(paragraph) for paragraph in _PARAGRAPH_BREAK.split(text))
+    return {paragraph for paragraph in paragraphs if paragraph}
 
 
 def _supported(candidates: Sequence[_Evidence], paragraphs: set[str]) -> tuple[_Evidence, ...]:
@@ -930,12 +938,13 @@ def _caller_accepts(item: _Evidence) -> bool:
 
     A quote has 1 to 600 UTF-16 code units, which is what JavaScript counts, and has no leading or
     trailing white space. A source has 1 to 200 units and is not blank. Neither has a carriage
-    return, a line feed, ``<``, or ``>``.
+    return, a line feed, ``<``, or ``>``. The caller also needs a quote of at least one unit. No
+    check is here for that, because a quote must be a paragraph, and no paragraph is empty.
     """
     return (
-        0 < _utf16_units(item.quote) <= _MAX_QUOTE_UNITS
+        _utf16_units(item.quote) <= _MAX_QUOTE_UNITS
         and _js_trim(item.quote) == item.quote
-        and 0 < _utf16_units(item.source) <= _MAX_SOURCE_UNITS
+        and _utf16_units(item.source) <= _MAX_SOURCE_UNITS
         and _js_trim(item.source) != ""
         and not _CALLER_BANNED.search(item.quote + item.source)
     )
@@ -1117,10 +1126,10 @@ def _visible_text(raw: str, citations: Sequence[_CitationSpan] = ()) -> str:
     for start, end in _asides(raw):
         kept.append(_without_tags(raw[position:start]))
         if start in quotes:
-            kept.extend(("\n\n", quotes[start], "\n\n"))
+            kept.extend((_PARAGRAPH_SEPARATOR, quotes[start], _PARAGRAPH_SEPARATOR))
         position = end
     kept.append(_without_tags(raw[position:]))
-    return _BLANK_LINE.sub("\n\n", "".join(kept)).strip()
+    return _js_trim(_PARAGRAPH_BREAK.sub(_PARAGRAPH_SEPARATOR, "".join(kept)))
 
 
 def _without_tags(prose: str) -> str:
