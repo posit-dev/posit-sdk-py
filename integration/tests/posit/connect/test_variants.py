@@ -45,13 +45,13 @@ class TestVariants:
     def test_find(self):
         variant = self._variants()[0]
 
-        found = self.content._variants.find(variant["id"])
+        found = self._variants().find(variant["id"])
 
         assert found["id"] == variant["id"]
         assert found["key"] == variant["key"]
 
     def test_find_by(self):
-        variants = self.content._variants
+        variants = self._variants()
 
         found = variants.find_by(is_default=True)
         assert found is not None
