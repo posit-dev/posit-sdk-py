@@ -1,5 +1,6 @@
 """Tests for the Bearer-token Workbench launcher API client."""
 
+import gc
 import json
 from unittest.mock import MagicMock
 
@@ -46,6 +47,36 @@ class TestResourceProperties:
     def test_server_property(self):
         """client.server returns a Server resource manager."""
         assert isinstance(_client().server, Server)
+
+
+class TestTemporaryClient:
+    """Tests for chained calls on a client that nothing else holds."""
+
+    @responses.activate
+    def test_chained_call(self):
+        """The resource manager keeps the client alive until the request is made."""
+        responses.add(
+            responses.POST, _api_url("get_users"), json={"result": [{"username": "user1"}]}
+        )
+        # Not inside the assert: pytest's rewriting would keep the client alive.
+        users = _client().users.list()
+        assert users == [{"username": "user1"}]
+
+    @responses.activate
+    def test_chained_streaming_call(self):
+        """A stream outlives the expression that created its client."""
+        responses.add(responses.POST, _api_url("get_job_output"), body='{"a": 1}\n{"a": 2}\n')
+        stream = _client().call_stream("get_job_output", job_id="abc123")
+        gc.collect()
+        assert list(stream) == [{"a": 1}, {"a": 2}]
+
+    def test_session_is_closed_once_the_client_is_collected(self):
+        """The client and its context refer to each other, so the garbage collector frees them."""
+        client = _client()
+        client.session = session = MagicMock()
+        del client
+        gc.collect()
+        session.close.assert_called_once_with()
 
 
 class TestAuth:

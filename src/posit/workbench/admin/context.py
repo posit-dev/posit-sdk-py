@@ -12,8 +12,6 @@ modeled on ``posit.connect.context.Context``'s HTTP-fetched, lazily-cached versi
 
 from __future__ import annotations
 
-import weakref
-
 from typing_extensions import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -21,12 +19,12 @@ if TYPE_CHECKING:
 
 
 class Context:
-    """Holds a weak reference to the client and lazily fetches/caches the server version."""
+    """Holds a reference to the client and lazily fetches/caches the server version."""
 
     def __init__(self, client: Client):
-        # Since this is a child object of the client, we use a weak reference to avoid circular
-        # references (which would prevent garbage collection)
-        self.client: Client = weakref.proxy(client)
+        # A strong reference, so that chained calls on a temporary client work:
+        # `Client(...).users.list()`. The garbage collector handles the resulting cycle.
+        self.client: Client = client
 
     @property
     def version(self) -> str | None:

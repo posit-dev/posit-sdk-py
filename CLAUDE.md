@@ -32,7 +32,7 @@ uv run pytest tests/posit/connect/test_content.py::TestContentItemDelete::test -
 Both SDKs follow a layered resource architecture centered on `Context`:
 
 - **`Client`** — Entry point. Subclasses `requests.Session`. Holds a `Context` and provides attribute-based access to resource collections (e.g., `client.content`, `client.users`).
-- **`Context`** — Holds a weak reference back to the `Client`. Lazily fetches and caches server version. Passed to all resources.
+- **`Context`** — Holds a reference back to the `Client`, so chained calls on a temporary client work. Lazily fetches and caches server version. Passed to all resources.
 - **`BaseResource(dict)`** — Dict subclass with `_ctx`. Most Connect domain objects (ContentItem, User, Group, etc.) extend this. Field access is via `item["key"]` (attribute access is deprecated).
 - **`_Resource(dict)`** — Simpler dict subclass with `_ctx` and `_path`, providing `update()` and `destroy()` methods.
 - **`Resources`** — Base class for collection managers (e.g., `Content`, `Users`) that hold `_ctx` and implement `find()`, `create()`, `get()`, etc.
