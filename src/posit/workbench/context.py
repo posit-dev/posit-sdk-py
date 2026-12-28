@@ -4,7 +4,6 @@ import functools
 
 # version stuff from RSTUDIO_VERSION
 import os
-import weakref
 
 from packaging.version import Version
 from typing_extensions import TYPE_CHECKING, Callable, Concatenate, ParamSpec, Protocol, TypeVar
@@ -70,9 +69,9 @@ def requires(
 
 class Context:
     def __init__(self, client: Client):
-        # Since this is a child object of the client, we use a weak reference to avoid circular
-        # references (which would prevent garbage collection)
-        self.client: Client = weakref.proxy(client)
+        # A strong reference, so that chained calls on a temporary client work:
+        # `Client().sessions.list()`. The garbage collector handles the resulting cycle.
+        self.client: Client = client
 
     @property
     def version(self) -> str | None:

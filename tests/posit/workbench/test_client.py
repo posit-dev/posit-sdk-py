@@ -59,9 +59,6 @@ class TestLauncherApiProperties:
             json={"result": [{"username": "user1"}]},
             status=200,
         )
-        # Hold a strong reference to the client -- Context only holds a weak one, so a
-        # one-line `Client().users.list()` risks the client being garbage collected
-        # mid-expression before the request is made.
-        client = Client()
-        users = client.users.list()
+        # Nothing else holds this client: the resource manager has to keep it alive.
+        users = Client().users.list()
         assert users[0]["username"] == "user1"  # pyright: ignore[reportTypedDictNotRequiredAccess]

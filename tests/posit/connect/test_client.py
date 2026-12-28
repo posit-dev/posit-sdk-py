@@ -1,4 +1,5 @@
 # pyright: reportFunctionMemberAccess=false
+import gc
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -483,7 +484,20 @@ class TestClient:
         url = "https://connect.example.com"
         client = Client(api_key=api_key, url=url)
         del client
+        # The client and its context refer to each other, so the garbage collector frees them.
+        gc.collect()
         MockSession.return_value.close.assert_called_once()
+
+    @responses.activate
+    def test_chained_call_on_temporary_client(self):
+        responses.get(
+            "https://connect.example.com/__api__/v1/content/f2f37341-e21d-3d80-c698-a935ad614066",
+            json=load_mock("v1/content/f2f37341-e21d-3d80-c698-a935ad614066.json"),
+        )
+        content = Client(api_key="12345", url="https://connect.example.com").content.get(
+            "f2f37341-e21d-3d80-c698-a935ad614066"
+        )
+        assert content["guid"] == "f2f37341-e21d-3d80-c698-a935ad614066"
 
     def test__enter__(self):
         api_key = "12345"
